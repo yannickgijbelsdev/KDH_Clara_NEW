@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import axios from 'axios';
 import { format, parseISO } from 'date-fns';
 import { toast } from 'sonner';
-import { Check, Copy, Loader2 } from 'lucide-react';
+import { Check, Copy, ExternalLink, Loader2, Wand2 } from 'lucide-react';
 import { Input } from '../ui/input';
 import { confirmAction } from '../../lib/dialogs';
 
@@ -25,6 +25,10 @@ export default function MicrosoftMailCard({ onChange }) {
   const [testing, setTesting] = useState(false);
   const [app, setApp] = useState({ client_id: '', client_secret: '', tenant: '' });
   const [showApp, setShowApp] = useState(false);
+  // Automatic app registration: { user_code, verification_uri, setup_id, interval } while waiting.
+  const [auto, setAuto] = useState(null);
+  const [autoMsg, setAutoMsg] = useState('');
+  const pollRef = useRef(null);
 
   const load = async () => {
     try {
@@ -102,6 +106,42 @@ export default function MicrosoftMailCard({ onChange }) {
     }
   };
 
+  const stopPolling = () => { clearTimeout(pollRef.current); pollRef.current = null; };
+  useEffect(() => stopPolling, []);
+
+  const startAuto = async () => {
+    setAutoMsg('');
+    try {
+      const { data } = await axios.post(`${API}/notifications/graph/auto-setup`);
+      setAuto(data);
+      setShowApp(false);
+      window.open(data.verification_uri, 'clara-devicelogin', 'width=520,height=700');
+      const poll = async () => {
+        try {
+          const { data: r } = await axios.post(`${API}/notifications/graph/auto-setup/${data.setup_id}/poll`);
+          if (r.status === 'pending') { pollRef.current = setTimeout(poll, (data.interval || 5) * 1000); return; }
+          setAuto(null);
+          if (r.status === 'done') {
+            toast.success(r.message || 'App created in Microsoft Entra');
+            setAutoMsg(r.consent_granted ? '' : 'Approve the permissions once when you sign in with Microsoft.');
+            load();
+            onChange?.();
+          } else {
+            toast.error(r.message || 'Could not create the app');
+            setAutoMsg(r.message || '');
+          }
+        } catch (e) {
+          pollRef.current = setTimeout(poll, 8000);
+        }
+      };
+      pollRef.current = setTimeout(poll, (data.interval || 5) * 1000);
+    } catch (e) {
+      toast.error(e.response?.data?.detail || 'Could not reach Microsoft');
+    }
+  };
+
+  const cancelAuto = () => { stopPolling(); setAuto(null); };
+
   if (!status) {
     return <div className="rounded-[24px] border border-zinc-200 p-5 h-28 flex items-center justify-center text-zinc-400"><Loader2 className="w-4 h-4 animate-spin" /></div>;
   }
@@ -154,11 +194,52 @@ export default function MicrosoftMailCard({ onChange }) {
             {waiting ? 'Waiting for Microsoft…' : 'Sign in with Microsoft'}
           </button>
         ) : (
-          <button type="button" onClick={() => setShowApp((v) => !v)} className="h-9 px-4 rounded-full border border-zinc-200 text-sm text-zinc-700 hover:bg-zinc-50">
-            Set up the Microsoft app first
-          </button>
+          !auto && (
+            <>
+              <button
+                type="button"
+                onClick={startAuto}
+                className="inline-flex items-center gap-2 h-10 px-5 rounded-full bg-zinc-900 text-white text-sm font-medium"
+                data-testid="graph-auto-setup-btn"
+              >
+                <Wand2 className="w-4 h-4" /> Create the Microsoft app for me
+              </button>
+              <button type="button" onClick={() => setShowApp((v) => !v)} className="h-9 px-4 rounded-full text-sm text-zinc-600 hover:bg-zinc-100">
+                {showApp ? 'Hide manual setup' : 'Enter it by hand'}
+              </button>
+            </>
+          )
         )}
       </div>
+
+      {status.app_ready && !status.connected && status.app_auto && (
+        <p className="mt-2 text-xs text-zinc-500">The Microsoft app was created automatically. Now sign in with the mailbox Clara should send from.</p>
+      )}
+      {autoMsg && <p className="mt-2 text-xs text-amber-700">{autoMsg}</p>}
+
+      {auto && (
+        <div className="mt-4 rounded-2xl bg-zinc-50 p-4" data-testid="graph-auto-setup">
+          <p className="text-[13px] text-zinc-700">
+            Sign in at Microsoft as a <span className="font-medium">Global or Application Administrator</span> and enter this code. Clara then creates the app, the secret and the permissions by itself.
+          </p>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => { navigator.clipboard?.writeText(auto.user_code); toast.success('Code copied'); }}
+              className="h-12 px-5 rounded-2xl bg-white border border-zinc-200 font-mono text-xl font-semibold tracking-[0.2em] text-zinc-900 inline-flex items-center gap-3 hover:border-zinc-300"
+              title="Copy the code"
+              data-testid="graph-device-code"
+            >
+              {auto.user_code}<Copy className="w-4 h-4 text-zinc-400" />
+            </button>
+            <a href={auto.verification_uri} target="_blank" rel="noopener noreferrer" className="h-10 px-4 rounded-full bg-[#0f6cbd] hover:bg-[#115ea3] text-white text-sm font-medium inline-flex items-center gap-1.5">
+              Open Microsoft sign-in <ExternalLink className="w-3.5 h-3.5" />
+            </a>
+            <button type="button" onClick={cancelAuto} className="h-10 px-4 rounded-full text-sm text-zinc-500 hover:bg-zinc-100">Cancel</button>
+          </div>
+          <p className="mt-3 text-xs text-zinc-500 inline-flex items-center gap-2"><Loader2 className="w-3.5 h-3.5 animate-spin" /> Waiting for you to sign in…</p>
+        </div>
+      )}
 
       {!status.app_ready && showApp && (
         <div className="mt-4 space-y-3 rounded-2xl bg-zinc-50 p-4">

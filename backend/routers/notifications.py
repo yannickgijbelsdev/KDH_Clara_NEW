@@ -162,6 +162,7 @@ async def graph_status(request: Request, current_user: dict = Depends(require_sy
     return {
         "app_ready": bool(creds),
         "app_source": creds.get("source"),
+        "app_auto": bool((await db.notification_config.find_one({"type": "graph_app"}, {"_id": 0, "created_automatically": 1}) or {}).get("created_automatically")) and creds.get("source") == "saved",
         "redirect_uri": _graph_redirect(request),
         "connected": bool(doc and doc.get("active", True) and doc.get("account")),
         "account": (doc or {}).get("account"),
@@ -185,6 +186,24 @@ async def graph_save_app(data: dict, current_user: dict = Depends(require_system
         upsert=True,
     )
     return {"ok": True}
+
+
+@notifications_router.post("/graph/auto-setup")
+async def graph_auto_setup(current_user: dict = Depends(require_system_admin)):
+    """Start creating the Microsoft app automatically: returns a device code to enter at Microsoft."""
+    from services import graph_setup
+    try:
+        return await graph_setup.start(current_user["id"])
+    except graph_setup.SetupError as e:
+        raise HTTPException(502, str(e))
+
+
+@notifications_router.post("/graph/auto-setup/{setup_id}/poll")
+async def graph_auto_setup_poll(setup_id: str, request: Request, current_user: dict = Depends(require_system_admin)):
+    from services import graph_setup
+    from urllib.parse import urlparse
+    host = urlparse(_graph_redirect(request)).hostname or "Clara"
+    return await graph_setup.poll(setup_id, current_user["id"], _graph_redirect(request), f"Clara Mail ({host})")
 
 
 @notifications_router.get("/graph/connect-url")
