@@ -1,5 +1,5 @@
 import { Fragment } from 'react';
-import { Trash2 } from 'lucide-react';
+import { Check, CheckCheck, Trash2 } from 'lucide-react';
 import { Avatar } from './ChatAvatar';
 import { attachmentUrl, isAutoBody } from './chatShared';
 import ClaraAudio from '../ClaraAudio';
@@ -42,8 +42,43 @@ function Attachment({ m, mine }) {
  * Bubbles grouped per sender: the avatar shows once at the bottom of each run,
  * the name once at the top (in rooms with more than two people).
  */
-export default function MessageList({ messages, userId, members = [], showNames = true, onDelete, compact = false }) {
+/** Who read this message of yours: [{id, name, at}] */
+function readersOf(m, reads, byId) {
+  if (!reads) return null;
+  const own = reads.messages?.[m.id] || {};
+  const out = Object.entries(own).map(([uid, at]) => ({ id: uid, name: byId[uid]?.name || 'Someone', at }));
+  // Older messages: no exact read time stored, but they read the thread after it.
+  Object.entries(reads.last_read || {}).forEach(([uid, at]) => {
+    if (!own[uid] && at && at >= m.created_at) out.push({ id: uid, name: byId[uid]?.name || 'Someone', at: null });
+  });
+  return out;
+}
+
+function ReadMark({ m, reads, byId, others, detailed }) {
+  const readers = readersOf(m, reads, byId);
+  if (readers === null) return null;
+  const all = others > 0 && readers.length >= others;
+  const firstAt = readers.map((r) => r.at).filter(Boolean).sort()[0];
+  const label = !readers.length
+    ? `Sent ${time(m.created_at)}`
+    : others <= 1
+      ? `Read${firstAt ? ` ${time(firstAt)}` : ''}`
+      : all ? 'Read by everyone' : `Read by ${readers.length} of ${others}`;
+  const tip = readers.length
+    ? readers.map((r) => `${r.name}${r.at ? ` · ${time(r.at)}` : ''}`).join('\n')
+    : `Sent ${time(m.created_at)} · not read yet`;
+  return (
+    <span className={`inline-flex items-center gap-1 text-[10px] mt-1 mr-1 ${readers.length ? 'text-[#5f6ca3]' : 'text-zinc-400'}`} title={tip} data-testid={`read-mark-${m.id}`}>
+      {readers.length ? <CheckCheck className="w-3.5 h-3.5" /> : <Check className="w-3.5 h-3.5" />}
+      {detailed ? label : time(m.created_at)}
+    </span>
+  );
+}
+
+export default function MessageList({ messages, userId, members = [], showNames = true, onDelete, compact = false, reads = null }) {
   const byId = Object.fromEntries(members.map((m) => [m.id, m]));
+  const others = members.filter((x) => x.id !== userId).length;
+  const lastMineId = [...messages].reverse().find((x) => x.user_id === userId)?.id;
   let lastDay = null;
 
   return (
@@ -105,7 +140,11 @@ export default function MessageList({ messages, userId, members = [], showNames 
                     {m.attachment_url && <Attachment m={m} mine={mine} />}
                   </div>
                 </div>
-                {last && <span className={`text-[10px] text-zinc-400 mt-1 ${mine ? 'mr-1' : 'ml-3'}`}>{time(m.created_at)}</span>}
+                {mine && reads && (last || m.id === lastMineId) ? (
+                  <ReadMark m={m} reads={reads} byId={byId} others={others} detailed={m.id === lastMineId} />
+                ) : (
+                  last && <span className={`text-[10px] text-zinc-400 mt-1 ${mine ? 'mr-1' : 'ml-3'}`}>{time(m.created_at)}</span>
+                )}
               </div>
             </div>
           </Fragment>

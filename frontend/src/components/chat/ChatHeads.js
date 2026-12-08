@@ -20,7 +20,7 @@ const readHidden = () => {
 };
 
 function MiniChat({ thread, userId, onClose, onOpenFull }) {
-  const { messages, send } = useConversation(thread.id, { interval: 3000 });
+  const { messages, reads, send } = useConversation(thread.id, { interval: 3000 });
   const endRef = useRef(null);
   useEffect(() => { endRef.current?.scrollIntoView({ block: 'end' }); }, [messages.length]);
 
@@ -48,7 +48,7 @@ function MiniChat({ thread, userId, onClose, onOpenFull }) {
         </button>
       </div>
       <div className="flex-1 overflow-y-auto px-3 py-2">
-        <MessageList messages={messages} userId={userId} members={thread.members || []} showNames={thread.type !== 'private'} compact />
+        <MessageList messages={messages} userId={userId} members={thread.members || []} showNames={thread.type !== 'private'} compact reads={reads} />
         <div ref={endRef} />
       </div>
       <div className="p-3 pt-1">

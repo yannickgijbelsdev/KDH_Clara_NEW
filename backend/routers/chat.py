@@ -210,12 +210,43 @@ async def mark_thread_read(thread_id: str, current_user: dict = Depends(get_curr
     if not thread:
         raise HTTPException(status_code=404, detail="Thread not found")
     now_iso = datetime.now(timezone.utc).isoformat()
+    me = current_user.get("id")
     await db.chat_reads.update_one(
-        {"user_id": current_user.get("id"), "thread_id": thread_id},
+        {"user_id": me, "thread_id": thread_id},
         {"$set": {"last_read_at": now_iso}},
         upsert=True,
     )
+    # When each message was first read, for "Read 22:33" under the sender's message.
+    await db.chat_messages.update_many(
+        {"thread_id": thread_id, "user_id": {"$ne": me}, "created_at": {"$lte": now_iso}, f"read_by.{me}": {"$exists": False}},
+        {"$set": {f"read_by.{me}": now_iso}},
+    )
     return None
+
+
+@chat_router.get("/threads/{thread_id}/reads")
+async def thread_reads(thread_id: str, request: Request, since: Optional[str] = None, current_user: dict = Depends(get_current_user)):
+    """Who read your messages here, and when: for the sent/read marks in chat."""
+    me = current_user.get("id")
+    query_filter = await get_chat_query_filter(request, current_user)
+    thread = await db.chat_threads.find_one({"id": thread_id, **query_filter}, {"_id": 0, "type": 1, "member_ids": 1})
+    if not thread:
+        raise HTTPException(status_code=404, detail="Thread not found")
+    if thread.get("type") in ("group", "private") and me not in (thread.get("member_ids") or []):
+        raise HTTPException(status_code=403, detail="Not a member of this thread")
+    others = [u for u in (thread.get("member_ids") or []) if u != me]
+    reads = await db.chat_reads.find(
+        {"thread_id": thread_id, **({"user_id": {"$in": others}} if others else {"user_id": {"$ne": me}})},
+        {"_id": 0, "user_id": 1, "last_read_at": 1},
+    ).to_list(500)
+    q = {"thread_id": thread_id, "user_id": me}
+    if since:
+        q["created_at"] = {"$gte": since}
+    mine = await db.chat_messages.find(q, {"_id": 0, "id": 1, "read_by": 1}).sort("created_at", -1).limit(200).to_list(200)
+    return {
+        "last_read": {r["user_id"]: r.get("last_read_at") for r in reads},
+        "messages": {m["id"]: m.get("read_by") or {} for m in mine},
+    }
 
 
 @chat_router.get("/threads/team", response_model=ChatThreadResponse)

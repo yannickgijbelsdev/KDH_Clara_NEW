@@ -57,6 +57,8 @@ export async function markRead(threadId) {
 /** Messages of one thread, kept fresh by polling. */
 export function useConversation(threadId, { interval = 2500, active = true } = {}) {
   const [messages, setMessages] = useState([]);
+  // Who read your messages, and when: { last_read: {userId: iso}, messages: {messageId: {userId: iso}} }
+  const [reads, setReads] = useState(null);
   const [loading, setLoading] = useState(false);
   const lastRef = useRef(null);
   const idRef = useRef(threadId);
@@ -90,16 +92,32 @@ export function useConversation(threadId, { interval = 2500, active = true } = {
     }
   }, []);
 
+  const loadReads = useCallback(async () => {
+    const id = idRef.current;
+    if (!id) return;
+    try {
+      const { data } = await axios.get(`${API}/chat/threads/${id}/reads`);
+      if (idRef.current === id) setReads(data);
+    } catch (e) { /* not important enough to complain */ }
+  }, []);
+
   useEffect(() => {
     idRef.current = threadId;
     lastRef.current = null;
     setMessages([]);
+    setReads(null);
     if (!threadId || !active) return undefined;
     setLoading(true);
     load(false);
-    const t = setInterval(() => load(true), interval);
+    loadReads();
+    let tick = 0;
+    const t = setInterval(() => {
+      load(true);
+      tick += 1;
+      if (tick % 2 === 0) loadReads();
+    }, interval);
     return () => clearInterval(t);
-  }, [threadId, active, interval, load]);
+  }, [threadId, active, interval, load, loadReads]);
 
   const send = useCallback(async (body, attachment) => {
     const id = idRef.current;
@@ -118,7 +136,7 @@ export function useConversation(threadId, { interval = 2500, active = true } = {
     setMessages((prev) => prev.filter((m) => m.id !== messageId));
   }, []);
 
-  return { messages, loading, send, remove, reload: () => load(false) };
+  return { messages, reads, loading, send, remove, reload: () => load(false) };
 }
 
 export async function uploadFile(file) {

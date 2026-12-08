@@ -115,7 +115,7 @@ export default function ChatPage() {
   }, [params]);
 
   const active = threads.find((t) => t.id === activeId) || null;
-  const { messages, loading: loadingMessages, send, remove } = useConversation(activeId);
+  const { messages, reads, loading: loadingMessages, send, remove } = useConversation(activeId);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: messages.length > 30 ? 'auto' : 'smooth', block: 'end' });
@@ -373,6 +373,7 @@ export default function ChatPage() {
                   members={active.members || []}
                   showNames={active.type !== 'private'}
                   onDelete={deleteMessage}
+                  reads={reads}
                 />
               )}
               <div ref={bottomRef} />
