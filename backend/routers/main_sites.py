@@ -27,6 +27,22 @@ SITE_LOGOS_DIR.mkdir(parents=True, exist_ok=True)
 
 main_sites_router = APIRouter(prefix="/main-sites", tags=["main-sites"])
 
+from services import site_scope  # noqa: E402
+
+
+async def require_site_access(current_user: dict, main_site_id: str, need_admin: bool = False):
+    """403 unless this person may open (or manage) the site. See services/site_scope."""
+    if not await db.main_sites.find_one({"id": main_site_id}, {"_id": 1}):
+        raise HTTPException(status_code=404, detail="Main site not found")
+    if not await site_scope.can_open_site(current_user, main_site_id, need_admin=need_admin):
+        raise HTTPException(status_code=403, detail="Admin access required" if need_admin else "Access denied")
+
+
+def require_system_admin(current_user: dict = Depends(get_current_user)):
+    if not site_scope.is_system_admin(current_user):
+        raise HTTPException(status_code=403, detail="System admin access required")
+    return current_user
+
 
 def require_network_admin(current_user: dict = Depends(get_current_user)):
     """Dependency that requires network admin role."""
@@ -41,13 +57,7 @@ async def get_admin_environment_ids(user: dict) -> list:
     System admins get None (= all environments).
     Environment admins get their assigned environment IDs.
     """
-    if user.get('is_system_admin'):
-        return None  # None = no filter, all environments
-    
-    entries = await db.environment_admins.find(
-        {"user_id": user["id"]}, {"_id": 0, "environment_id": 1}
-    ).to_list(50)
-    return [e["environment_id"] for e in entries]
+    return await site_scope.admin_environment_ids(user)
 
 
 async def get_main_site_user_role(user_id: str, main_site_id: str) -> Optional[str]:
@@ -62,11 +72,7 @@ async def get_main_site_user_role(user_id: str, main_site_id: str) -> Optional[s
 def require_main_site_admin(main_site_id: str):
     """Dependency factory for main site admin access."""
     async def check_access(current_user: dict = Depends(get_current_user)):
-        if current_user.get('is_network_admin'):
-            return current_user
-        
-        role = await get_main_site_user_role(current_user['id'], main_site_id)
-        if role != 'admin':
+        if not await site_scope.can_open_site(current_user, main_site_id, need_admin=True):
             raise HTTPException(status_code=403, detail="Main site admin access required")
         return current_user
     return check_access
@@ -95,18 +101,10 @@ async def get_all_main_sites(current_user: dict = Depends(get_current_user)):
     # Original query logic
     
     if is_network_admin:
-        # Check if system admin (sees all) or environment admin (scoped)
-        allowed_env_ids = await get_admin_environment_ids(current_user)
-        
-        if allowed_env_ids is None:
-            # System admin: sees everything
-            main_sites = await db.main_sites.find({}, {"_id": 0}).to_list(100)
-        else:
-            # Environment admin: only sites in their assigned environments
-            main_sites = await db.main_sites.find(
-                {"environment_id": {"$in": allowed_env_ids}},
-                {"_id": 0}
-            ).to_list(100)
+        # System admin: everything. Environment admin: the sites in their
+        # environments plus every site where they are admin themselves.
+        q = await site_scope.visible_site_query(current_user, admin_only=True)
+        main_sites = await db.main_sites.find(q or {}, {"_id": 0}).to_list(500)
     else:
         # Regular users see only assigned main sites
         user_access = await db.main_site_users.find(
@@ -185,6 +183,9 @@ async def create_main_site(
     current_user: dict = Depends(require_network_admin)
 ):
     """Create a new main site. Network admin only."""
+    scope_envs = await site_scope.admin_environment_ids(current_user)
+    if scope_envs is not None and data.environment_id and data.environment_id not in scope_envs:
+        raise HTTPException(status_code=403, detail="You can only create sites in your own environments")
     # Check if slug is unique
     existing = await db.main_sites.find_one({"slug": data.slug.lower()})
     if existing:
@@ -288,21 +289,8 @@ async def get_main_site(
     current_user: dict = Depends(get_current_user)
 ):
     """Get a main site by ID."""
-    is_network_admin = current_user.get('is_network_admin', False)
-    if not is_network_admin:
-        role = await get_main_site_user_role(current_user['id'], main_site_id)
-        if not role:
-            raise HTTPException(status_code=403, detail="Access denied")
-    elif not current_user.get('is_system_admin'):
-        # Environment admin: check environment scope
-        allowed_env_ids = await get_admin_environment_ids(current_user)
-        if allowed_env_ids is not None:
-            site_check = await db.main_sites.find_one(
-                {"id": main_site_id}, {"_id": 0, "environment_id": 1}
-            )
-            if site_check and site_check.get("environment_id") not in allowed_env_ids:
-                raise HTTPException(status_code=403, detail="Access denied - site not in your environment")
-    
+    await require_site_access(current_user, main_site_id)
+
     main_site = await db.main_sites.find_one(
         {"id": main_site_id},
         {"_id": 0}
@@ -336,11 +324,7 @@ async def get_main_site_by_slug(
         raise HTTPException(status_code=404, detail="Main site not found")
     
     # Check access
-    is_network_admin = current_user.get('is_network_admin', False)
-    if not is_network_admin:
-        role = await get_main_site_user_role(current_user['id'], main_site['id'])
-        if not role:
-            raise HTTPException(status_code=403, detail="Access denied")
+    await require_site_access(current_user, main_site['id'])
     
     # Add counts
     main_site["site_count"] = await db.sites.count_documents({"main_site_id": main_site['id']})
@@ -369,11 +353,7 @@ async def update_main_site(
 ):
     """Update a main site. Network admin or main site admin only."""
     # Check access
-    is_network_admin = current_user.get('is_network_admin', False)
-    if not is_network_admin:
-        role = await get_main_site_user_role(current_user['id'], main_site_id)
-        if role != 'admin':
-            raise HTTPException(status_code=403, detail="Admin access required")
+    await require_site_access(current_user, main_site_id, need_admin=True)
     
     main_site = await db.main_sites.find_one({"id": main_site_id})
     if not main_site:
@@ -430,10 +410,13 @@ async def update_main_site(
         else:
             update_data["clara_enterprise"] = data.clara_enterprise
 
-    if data.environment_id is not None:
-        # Only network/system admins can move sites between environments
-        if not is_network_admin:
+    if data.environment_id is not None and data.environment_id != main_site.get("environment_id"):
+        # Only network admins, and only into an environment they manage.
+        if not site_scope.is_network_admin(current_user):
             raise HTTPException(status_code=403, detail="Only network admins can move sites between environments")
+        scope_envs = await site_scope.admin_environment_ids(current_user)
+        if scope_envs is not None and data.environment_id not in scope_envs:
+            raise HTTPException(status_code=403, detail="You can only move sites into your own environments")
         # Verify target environment exists
         target_env = await db.environments.find_one({"id": data.environment_id}, {"_id": 0, "id": 1})
         if not target_env:
@@ -486,6 +469,7 @@ async def delete_main_site(
     current_user: dict = Depends(require_network_admin)
 ):
     """Delete a main site and all related data. Network admin only."""
+    await require_site_access(current_user, main_site_id, need_admin=True)
     main_site = await db.main_sites.find_one({"id": main_site_id})
     if not main_site:
         raise HTTPException(status_code=404, detail="Main site not found")
@@ -533,7 +517,7 @@ async def delete_main_site(
 
 
 @main_sites_router.post("/maintenance/clean-broken-logos")
-async def clean_broken_logos(current_user: dict = Depends(get_current_user)):
+async def clean_broken_logos(current_user: dict = Depends(require_system_admin)):
     """Drop `logo_url` values that point at non-existing local files.
 
     After moving logo uploads to S3, the legacy `/api/uploads/site_logos/…`
@@ -579,12 +563,14 @@ async def upload_site_logo(
     environment — in that case the file is ephemeral and the admin should
     enable Cloud Resources for the environment.
     """
+    await require_site_access(current_user, main_site_id, need_admin=True)
     main_site = await db.main_sites.find_one({"id": main_site_id})
     if not main_site:
         raise HTTPException(status_code=404, detail="Main site not found")
 
-    if not file.content_type or not file.content_type.startswith("image/"):
-        raise HTTPException(status_code=400, detail="Only image files are allowed")
+    # Raster images only: an SVG can carry script.
+    if (file.content_type or "").lower() not in ("image/png", "image/jpeg", "image/gif", "image/webp"):
+        raise HTTPException(status_code=400, detail="Use a PNG, JPEG, GIF or WebP image")
 
     ext = file.filename.rsplit(".", 1)[-1].lower() if "." in (file.filename or "") else "png"
     file_key = f"site_logos/{main_site_id}_{uuid.uuid4().hex[:8]}.{ext}"
@@ -628,11 +614,7 @@ async def get_main_site_users(
 ):
     """Get all users for a main site."""
     # Check access (admin or network admin)
-    is_network_admin = current_user.get('is_network_admin', False)
-    if not is_network_admin:
-        role = await get_main_site_user_role(current_user['id'], main_site_id)
-        if role != 'admin':
-            raise HTTPException(status_code=403, detail="Admin access required")
+    await require_site_access(current_user, main_site_id, need_admin=True)
     
     main_site = await db.main_sites.find_one({"id": main_site_id})
     if not main_site:
@@ -673,9 +655,7 @@ async def site_role_slugs(main_site_id: str) -> list:
 
 
 async def _can_manage_site(current_user: dict, main_site_id: str) -> bool:
-    if current_user.get("is_network_admin") or current_user.get("is_system_admin"):
-        return True
-    return (await get_main_site_user_role(current_user["id"], main_site_id)) == "admin"
+    return await site_scope.can_open_site(current_user, main_site_id, need_admin=True)
 
 
 @main_sites_router.get("/{main_site_id}/users/available")
@@ -700,8 +680,11 @@ async def get_available_users_for_main_site(
     assigned = {u["user_id"] for u in await db.main_site_users.find({"main_site_id": main_site_id}, {"_id": 0, "user_id": 1}).to_list(5000)}
 
     # Which sites may this admin look into?
-    if current_user.get("is_network_admin") or current_user.get("is_system_admin"):
+    if site_scope.is_system_admin(current_user):
         site_filter = {"id": {"$ne": main_site_id}}
+    elif site_scope.is_network_admin(current_user):
+        visible = await site_scope.visible_site_query(current_user) or {}
+        site_filter = {"$and": [{"id": {"$ne": main_site_id}}, visible]}
     else:
         own = [r["main_site_id"] for r in await db.main_site_users.find({"user_id": current_user["id"]}, {"_id": 0, "main_site_id": 1}).to_list(500)]
         ors = [{"id": {"$in": own}}]
@@ -718,9 +701,14 @@ async def get_available_users_for_main_site(
     user_ids = list({l["user_id"] for l in links})
 
     query = {"id": {"$in": user_ids}, "is_system_account": {"$ne": True}}
-    if current_user.get("is_network_admin") or current_user.get("is_system_admin"):
-        # Network admins may also find people who are on no site yet.
+    if site_scope.is_system_admin(current_user):
         query = {"id": {"$nin": list(assigned)}, "is_system_account": {"$ne": True}}
+    elif site_scope.is_network_admin(current_user):
+        # Network admins may also find people who are on no site yet, but not
+        # people who only work on sites outside their environments.
+        anywhere = await db.main_site_users.distinct("user_id")
+        query = {"$or": [{"id": {"$in": user_ids}}, {"id": {"$nin": anywhere}}],
+                 "id": {"$nin": list(assigned)}, "is_system_account": {"$ne": True}}
     if search:
         import re as _re
         rx = _re.escape(search)
@@ -760,11 +748,7 @@ async def add_main_site_user(
 ):
     """Add a user to a main site."""
     # Check access
-    is_network_admin = current_user.get('is_network_admin', False)
-    if not is_network_admin:
-        role = await get_main_site_user_role(current_user['id'], main_site_id)
-        if role != 'admin':
-            raise HTTPException(status_code=403, detail="Admin access required")
+    await require_site_access(current_user, main_site_id, need_admin=True)
     
     main_site = await db.main_sites.find_one({"id": main_site_id})
     if not main_site:
@@ -822,7 +806,7 @@ async def add_main_site_users_bulk(main_site_id: str, data: BulkAddUsers, curren
         raise HTTPException(status_code=404, detail="Main site not found")
     valid_roles = await site_role_slugs(main_site_id)
     allowed = None
-    if not (current_user.get("is_network_admin") or current_user.get("is_system_admin")):
+    if not site_scope.is_system_admin(current_user):
         allowed = {p["id"] for p in await get_available_users_for_main_site(main_site_id, "", current_user)}
     now = datetime.now(timezone.utc).isoformat()
     added, skipped = [], []
@@ -852,11 +836,7 @@ async def update_main_site_user_role(
 ):
     """Update a user's role on a main site."""
     # Check access
-    is_network_admin = current_user.get('is_network_admin', False)
-    if not is_network_admin:
-        role = await get_main_site_user_role(current_user['id'], main_site_id)
-        if role != 'admin':
-            raise HTTPException(status_code=403, detail="Admin access required")
+    await require_site_access(current_user, main_site_id, need_admin=True)
     
     assignment = await db.main_site_users.find_one({
         "main_site_id": main_site_id,
@@ -896,11 +876,7 @@ async def remove_main_site_user(
 ):
     """Remove a user from a main site."""
     # Check access
-    is_network_admin = current_user.get('is_network_admin', False)
-    if not is_network_admin:
-        role = await get_main_site_user_role(current_user['id'], main_site_id)
-        if role != 'admin':
-            raise HTTPException(status_code=403, detail="Admin access required")
+    await require_site_access(current_user, main_site_id, need_admin=True)
     
     result = await db.main_site_users.delete_one({
         "main_site_id": main_site_id,
@@ -922,11 +898,7 @@ async def get_main_site_mini_sites(
 ):
     """Get all mini sites for a main site."""
     # Check access
-    is_network_admin = current_user.get('is_network_admin', False)
-    if not is_network_admin:
-        role = await get_main_site_user_role(current_user['id'], main_site_id)
-        if not role:
-            raise HTTPException(status_code=403, detail="Access denied")
+    await require_site_access(current_user, main_site_id)
     
     main_site = await db.main_sites.find_one({"id": main_site_id})
     if not main_site:
@@ -1086,7 +1058,7 @@ async def get_my_main_site_access(current_user: dict = Depends(get_current_user)
 # ============== DEBUG ENDPOINTS ==============
 
 @main_sites_router.get("/debug/all-user-access")
-async def get_all_user_access(current_user: dict = Depends(require_network_admin)):
+async def get_all_user_access(current_user: dict = Depends(require_system_admin)):
     """Get all user access records for debugging purposes.
     
     Returns all main_site_users records with user and site details.
@@ -1152,7 +1124,7 @@ async def get_all_user_access(current_user: dict = Depends(require_network_admin
 
 
 @main_sites_router.get("/debug/api-endpoints")
-async def get_api_endpoints(current_user: dict = Depends(require_network_admin)):
+async def get_api_endpoints(current_user: dict = Depends(require_system_admin)):
     """Get all API endpoints for documentation/debugging.
     
     Returns all registered routes grouped by category/router.
@@ -1301,15 +1273,7 @@ async def migrate_team_content_to_main_site(
         raise HTTPException(status_code=404, detail="Main site not found")
     
     # Check permissions
-    is_network_admin = current_user.get('is_network_admin', False)
-    if not is_network_admin:
-        access = await db.main_site_users.find_one({
-            "user_id": current_user['id'],
-            "main_site_id": main_site_id,
-            "role": "admin"
-        })
-        if not access:
-            raise HTTPException(status_code=403, detail="Admin access required")
+    await require_site_access(current_user, main_site_id, need_admin=True)
     
     team_id = current_user.get('team_id')
     if not team_id:
@@ -1364,6 +1328,7 @@ async def run_health_check(
     current_user: dict = Depends(require_network_admin)
 ):
     """Run health checks for a main site: API endpoints, content counts, site reachability."""
+    await require_site_access(current_user, main_site_id, need_admin=True)
     main_site = await db.main_sites.find_one({"id": main_site_id}, {"_id": 0})
     if not main_site:
         raise HTTPException(status_code=404, detail="Main site not found")
@@ -1496,6 +1461,7 @@ async def get_health_history(
     current_user: dict = Depends(require_network_admin)
 ):
     """Get stored health check history for a main site."""
+    await require_site_access(current_user, main_site_id, need_admin=True)
     checks = await db.health_checks.find(
         {"main_site_id": main_site_id},
         {"_id": 0}
@@ -1520,6 +1486,7 @@ async def get_main_site_api_endpoints(
     always shows the URLs of whatever Clara instance the admin is currently
     using (preview vs production), not a hardcoded fallback.
     """
+    await require_site_access(current_user, main_site_id)
     site = await db.main_sites.find_one({"id": main_site_id}, {"_id": 0})
     if not site:
         raise HTTPException(status_code=404, detail="Main site not found")
@@ -2061,6 +2028,7 @@ async def get_debug_info(
     current_user: dict = Depends(require_network_admin)
 ):
     """Get live debug info for a main site: recent logs, traffic, RDS status."""
+    await require_site_access(current_user, main_site_id, need_admin=True)
     from zoneinfo import ZoneInfo
     
     main_site = await db.main_sites.find_one({"id": main_site_id}, {"_id": 0})

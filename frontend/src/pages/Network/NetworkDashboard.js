@@ -556,12 +556,8 @@ export default function NetworkDashboard() {
       });
       if (res.ok) {
         const data = await res.json();
+        // Start on "All sites": every site you may manage, in any environment.
         setEnvironments(data);
-        if (data.length > 0 && !selectedEnvId) {
-          // Default to first environment (usually Production)
-          const defaultEnv = data.find(e => e.is_default) || data[0];
-          setSelectedEnvId(defaultEnv.id);
-        }
       }
     } catch { /* noop */ }
   };

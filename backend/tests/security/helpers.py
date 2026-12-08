@@ -1,5 +1,6 @@
 SITE_A = "site-a"
 SITE_B = "site-b"
+SITE_C = "site-c"  # another environment
 
 
 def auth(token, site=None):

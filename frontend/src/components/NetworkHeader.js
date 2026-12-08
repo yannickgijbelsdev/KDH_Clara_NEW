@@ -164,9 +164,15 @@ export default function NetworkHeader({
         top={
           <RailSwitcher label={currentEnv?.name || 'Clara'} testId="env-switcher">
             <div className="px-3 pt-2 pb-1.5 text-[11px] font-semibold text-zinc-400">Environment</div>
-            {environments.length === 0 && (
-              <div className="px-3 py-2 text-sm text-zinc-400">No environments</div>
-            )}
+            <DropdownMenuItem
+              onClick={() => setSelectedEnvId(null)}
+              className={`cursor-pointer rounded-2xl px-3 py-2.5 ${!selectedEnvId ? 'bg-zinc-100 text-zinc-900 font-medium' : 'text-zinc-600 focus:text-zinc-900 focus:bg-zinc-100'}`}
+              data-testid="env-all"
+            >
+              <span className="w-2.5 h-2.5 rounded-full mr-2.5 shrink-0 bg-zinc-400" />
+              <span className="truncate">All sites</span>
+              {!selectedEnvId && <Check className="w-3.5 h-3.5 ml-auto text-[#7380b6]" />}
+            </DropdownMenuItem>
             {environments.map(env => (
               <DropdownMenuItem
                 key={env.id}

@@ -5,8 +5,9 @@ scope their queries. Without this check any signed-in user could send the
 ID of another customer's site and read its data. Checking it here, once,
 covers every route that uses the header.
 
-Network and system admins may open every site. Everyone else needs a row
-in main_site_users for that site. A request without a valid access token is
+System admins may open every site, network (environment) admins the sites
+in their environments; everyone else needs a row in main_site_users for that
+site. The rule lives in services/site_scope.py. A request without a valid access token is
 left alone: the route's own auth answers it.
 """
 import time
@@ -42,11 +43,10 @@ async def _may_open_site(user_id: str, main_site_id: str) -> bool:
     user = await db.users.find_one({"id": user_id}, {"_id": 0, "id": 1, **{f: 1 for f in ADMIN_FLAGS}})
     if not user:
         return False
-    if any(user.get(f) for f in ADMIN_FLAGS):
-        return await db.main_sites.find_one({"id": main_site_id}, {"_id": 1}) is not None
-    return await db.main_site_users.find_one(
-        {"user_id": user_id, "main_site_id": main_site_id}, {"_id": 1}
-    ) is not None
+    # Same rule as the site lists: system admins everywhere, environment
+    # admins in their environments, everyone else where they have a role.
+    from services.site_scope import can_open_site
+    return await can_open_site(user, main_site_id)
 
 
 class SiteAccessMiddleware(BaseHTTPMiddleware):

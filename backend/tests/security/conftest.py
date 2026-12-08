@@ -33,7 +33,7 @@ import server  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from services.auth import create_token  # noqa: E402
 
-from helpers import SITE_A, SITE_B  # noqa: E402
+from helpers import SITE_A, SITE_B, SITE_C  # noqa: E402
 
 
 def _user(uid, **extra):
@@ -62,11 +62,21 @@ PEOPLE = {
 async def _reset(db):
     from middleware import site_access
     site_access._cache.clear()
+    from services import redis_cache
+    redis_cache._mem_cache.clear()
     for name in await db.list_collection_names():
         await db[name].delete_many({})
+    # Sites A and B live in the Production environment; the network admin is
+    # environment admin there. Site C is in another environment.
+    await db.environments.insert_many([
+        {"id": "env-prod", "name": "Production", "slug": "production", "is_default": True},
+        {"id": "env-other", "name": "Other", "slug": "other"},
+    ])
+    await db.environment_admins.insert_one({"id": "ea-1", "environment_id": "env-prod", "user_id": "net-admin"})
     await db.main_sites.insert_many([
-        {"id": SITE_A, "slug": "site-a", "name": "Site A", "enabled_features": []},
-        {"id": SITE_B, "slug": "site-b", "name": "Site B", "enabled_features": []},
+        {"id": SITE_A, "slug": "site-a", "name": "Site A", "enabled_features": [], "environment_id": "env-prod"},
+        {"id": SITE_B, "slug": "site-b", "name": "Site B", "enabled_features": [], "environment_id": "env-prod"},
+        {"id": SITE_C, "slug": "site-c", "name": "Site C", "enabled_features": [], "environment_id": "env-other"},
     ])
     await db.users.insert_many([dict(p) for p in PEOPLE.values()])
     await db.main_site_users.insert_many([
