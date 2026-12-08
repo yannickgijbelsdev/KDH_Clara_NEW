@@ -38,7 +38,7 @@ import { Textarea } from '../components/ui/textarea';
 import { uploadLargeVideo, isVideo } from '../utils/videoUpload';
 import { VideoUploadProgress } from './VideoUploadProgress';
 import { confirmAction, promptText } from '../lib/dialogs';
-import { useIsDark, tinyTheme } from '../lib/useIsDark';
+import { useIsDark, tinyTheme, tinyScrollbarCss } from '../lib/useIsDark';
 import { sanitizeEmbed } from '../lib/sanitize';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
@@ -493,7 +493,7 @@ const EntryEditor = ({ draft, setDraft, onSave, onCancel, contentId, headers, sa
             height: 200,
             skin: tinyTheme(dark).skin,
             content_css: tinyTheme(dark).content_css,
-            content_style: `body { ${tinyTheme(dark).body} font-family: -apple-system, 'Segoe UI', sans-serif; font-size: 14px; }`,
+            content_style: `${tinyScrollbarCss(dark)} body { ${tinyTheme(dark).body} font-family: -apple-system, 'Segoe UI', sans-serif; font-size: 14px; }`,
             menubar: false,
             plugins: 'link lists autolink quickbars',
             toolbar: 'bold italic underline | bullist numlist | link | removeformat',

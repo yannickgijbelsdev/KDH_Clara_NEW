@@ -9,7 +9,7 @@ import { QrCodeDialog } from './QrCodeDialog';
 import StockPhotoPicker from './stock/StockPhotoPicker';
 import { MediaEditorDialog } from './editor/MediaEditorDialog';
 import { toast } from 'sonner';
-import { useIsDark, tinyTheme } from '../lib/useIsDark';
+import { useIsDark, tinyTheme, tinyScrollbarCss } from '../lib/useIsDark';
 
 const QR_ICON = '<svg width="24" height="24" viewBox="0 0 24 24"><path fill="currentColor" d="M3 3h8v8H3V3zm2 2v4h4V5H5zm8-2h8v8h-8V3zm2 2v4h4V5h-4zM3 13h8v8H3v-8zm2 2v4h4v-4H5zm8-2h2v2h-2v-2zm2 2h2v2h-2v-2zm2-2h2v2h-2v-2zm2 2h2v2h-2v-2zm-6 2h2v2h-2v-2zm4 0h2v2h-2v-2zm-2 2h2v2h-2v-2zm4 0h2v2h-2v-2z"/></svg>';
 const STOCK_ICON = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="14" height="14" rx="2.5"/><path d="m3 16 4-4 3 3 2-2 5 5"/><circle cx="8.5" cy="9.5" r="1.3"/><path d="M19.5 2.5v4M17.5 4.5h4"/></svg>';
@@ -396,6 +396,7 @@ const RichTextEditor = ({
           
           // Content styling
           content_style: `
+            ${tinyScrollbarCss(dark)}
             body { 
               font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
               font-size: 14px;

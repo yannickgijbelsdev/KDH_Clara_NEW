@@ -24,6 +24,7 @@ export function tinyTheme(dark) {
         muted: '#8b95a7',
         code: '#1f2430',
         line: '#2a3140',
+        scroll: 'rgba(255,255,255,0.16)',
       }
     : {
         skin: 'oxide',
@@ -34,5 +35,12 @@ export function tinyTheme(dark) {
         muted: '#71717a',
         code: '#f4f4f5',
         line: '#e4e4e7',
+        scroll: 'rgba(15,23,42,0.18)',
       };
+}
+
+/** Scrollbar CSS for editor iframes, which don't get the page's styles. */
+export function tinyScrollbarCss(dark) {
+  const c = tinyTheme(dark).scroll;
+  return `::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-track,::-webkit-scrollbar-corner{background:transparent}::-webkit-scrollbar-thumb{background-color:${c};border-radius:999px;border:3px solid transparent;background-clip:padding-box}@supports not selector(::-webkit-scrollbar){html{scrollbar-width:thin;scrollbar-color:${c} transparent}}`;
 }
