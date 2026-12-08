@@ -35,21 +35,57 @@ async def require_staff(current_user: dict = Depends(get_current_user)) -> dict:
 
 # ── The queue ───────────────────────────────────────────────────────────
 
+OPEN_STATUSES = ["open", "searching"]
+TICKET_FIELDS = {"_id": 0, "id": 1, "subject": 1, "site_name": 1, "user_name": 1, "status": 1, "created_at": 1,
+                 "updated_at": 1, "has_unread_admin": 1, "assigned_to": 1, "assigned_to_name": 1}
+
+
+async def _presence(user_ids: list) -> dict:
+    """user id -> "online" / "away" / "dnd" / "focus", only for people connected right now."""
+    now = _now()
+    docs = await db.user_presence.find(
+        {"user_id": {"$in": user_ids}, "online_until": {"$gt": now}},
+        {"_id": 0, "user_id": 1, "status": 1},
+    ).to_list(len(user_ids) or 1)
+    return {d["user_id"]: d.get("status") or "online" for d in docs}
+
+
 @support_staff_router.get("/me")
 async def my_queue(current_user: dict = Depends(get_current_user)):
     if not current_user.get("is_support_staff"):
         return {"is_staff": False}
+    queue = queue_settings(current_user)
+    # Signed in before we kept the time: start counting from now.
+    if queue["signed_in"] and not queue.get("signed_in_at"):
+        queue["signed_in_at"] = _now()
+        await db.users.update_one({"id": current_user["id"]}, {"$set": {"support_queue": queue}})
     open_count = await db.support_tickets.count_documents({"status": "open"})
     waiting = await db.support_tickets.count_documents({"has_unread_admin": True})
-    staff = await db.users.find({"is_support_staff": True}, {"_id": 0, "id": 1, "name": 1, "avatar": 1, "avatar_url": 1, "support_queue": 1}).to_list(100)
+    tickets = await db.support_tickets.find(
+        {"$or": [{"status": {"$in": OPEN_STATUSES}}, {"has_unread_admin": True}]}, TICKET_FIELDS
+    ).sort("updated_at", -1).to_list(50)
+    staff = await db.users.find(
+        {"is_support_staff": True, "is_blocked": {"$ne": True}},
+        {"_id": 0, "id": 1, "name": 1, "avatar": 1, "avatar_url": 1, "support_queue": 1},
+    ).to_list(100)
+    presence = await _presence([u["id"] for u in staff])
+
+    def person(u):
+        q = queue_settings(u)
+        return {
+            "id": u["id"], "name": u.get("name"), "avatar_url": avatar_url_of(u),
+            "signed_in": q["signed_in"], "signed_in_at": q.get("signed_in_at") if q["signed_in"] else None,
+            "online": u["id"] in presence, "presence": presence.get(u["id"]),
+        }
+
     return {
         "is_staff": True,
-        "queue": queue_settings(current_user),
-        "stats": {"open": open_count, "waiting": waiting},
-        "colleagues": [
-            {"id": u["id"], "name": u.get("name"), "avatar_url": avatar_url_of(u), "signed_in": queue_settings(u)["signed_in"]}
-            for u in staff if u["id"] != current_user["id"]
-        ],
+        "queue": queue,
+        "me": person({**current_user, "support_queue": queue}),
+        "stats": {"open": open_count, "waiting": waiting,
+                  "mine": sum(1 for t in tickets if t.get("assigned_to") == current_user["id"] and t.get("status") in OPEN_STATUSES)},
+        "tickets": tickets,
+        "colleagues": [person(u) for u in staff if u["id"] != current_user["id"]],
     }
 
 
@@ -64,7 +100,12 @@ async def update_my_queue(body: QueuePatch, current_user: dict = Depends(get_cur
     if not current_user.get("is_support_staff"):
         raise HTTPException(status_code=403, detail="Koodh Support Staff only")
     q = queue_settings(current_user)
+    was_in = q["signed_in"]
     q.update({k: v for k, v in body.dict().items() if v is not None})
+    if q["signed_in"] and (not was_in or not q.get("signed_in_at")):
+        q["signed_in_at"] = _now()
+    elif not q["signed_in"]:
+        q["signed_in_at"] = None
     await db.users.update_one({"id": current_user["id"]}, {"$set": {"support_queue": q}})
     return {"queue": q}
 
@@ -85,9 +126,23 @@ async def set_staff(user_id: str, body: StaffFlag, current_user: dict = Depends(
         raise HTTPException(status_code=400, detail="Only network admins can join Koodh Support Staff")
     update = {"is_support_staff": body.enabled}
     if body.enabled:
-        update["support_queue"] = {"signed_in": True, "email": True, "in_app": True}
+        update["support_queue"] = {"signed_in": True, "email": True, "in_app": True, "signed_in_at": _now()}
     await db.users.update_one({"id": user_id}, {"$set": update})
     return {"id": user_id, "is_support_staff": body.enabled}
+
+
+@support_staff_router.put("/members/{user_id}/dev-mode")
+async def set_dev_mode_access(user_id: str, body: StaffFlag, current_user: dict = Depends(get_current_user)):
+    """Who may use development mode (it turns on by itself when they sign in)."""
+    if not _is_admin(current_user):
+        raise HTTPException(status_code=403, detail="Network admin access required")
+    target = await db.users.find_one({"id": user_id}, {"_id": 0, "id": 1, "is_network_admin": 1, "is_system_admin": 1})
+    if not target:
+        raise HTTPException(status_code=404, detail="User not found")
+    if body.enabled and not (target.get("is_network_admin") or target.get("is_system_admin")):
+        raise HTTPException(status_code=400, detail="Only network admins can use development mode")
+    await db.users.update_one({"id": user_id}, {"$set": {"dev_mode_access": body.enabled}})
+    return {"id": user_id, "dev_mode_access": body.enabled}
 
 
 # ── Announcements ───────────────────────────────────────────────────────

@@ -64,6 +64,18 @@ export default function NetworkAdminManager({ open, onClose, inline = false }) {
     }
   };
 
+  const toggleDev = async (admin) => {
+    const enabled = !admin.dev_mode_access;
+    setAdmins((cur) => cur.map((a) => (a.id === admin.id ? { ...a, dev_mode_access: enabled } : a)));
+    try {
+      await axios.put(`${API}/api/support-staff/members/${admin.id}/dev-mode`, { enabled });
+      toast.success(enabled ? `${admin.name} gets development mode (on at sign-in)` : `${admin.name} no longer has development mode`);
+    } catch (e) {
+      setAdmins((cur) => cur.map((a) => (a.id === admin.id ? { ...a, dev_mode_access: !enabled } : a)));
+      toast.error(e.response?.data?.detail || 'Could not change this');
+    }
+  };
+
   const isPrimary = user?.is_primary_network_admin;
   const isNetworkAdmin = user?.is_network_admin || user?.role === 'admin';
 
@@ -272,11 +284,23 @@ export default function NetworkAdminManager({ open, onClose, inline = false }) {
                         type="button"
                         onClick={() => toggleStaff(admin)}
                         className={`h-8 pl-1.5 pr-3 rounded-full text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${admin.is_support_staff ? 'bg-[#004cb4]/10 text-[#004cb4]' : 'bg-zinc-100 text-zinc-500 hover:bg-zinc-200'}`}
-                        title={admin.is_support_staff ? 'Remove from Koodh Support Staff' : 'Make Koodh Support Staff'}
+                        title={admin.is_support_staff ? 'In the Koodh Support Queue at sign-in — click to remove' : 'Make Koodh Support Staff (signed in to the queue at sign-in)'}
                         data-testid={`support-staff-${admin.id}`}
                       >
                         <span className="w-5 h-5 rounded-full bg-white flex items-center justify-center"><KoodhMark className="w-3.5 h-3.5" /></span>
                         {admin.is_support_staff ? 'Support staff' : 'Not support staff'}
+                      </button>
+                    )}
+                    {(isPrimary || isNetworkAdmin) && (
+                      <button
+                        type="button"
+                        onClick={() => toggleDev(admin)}
+                        className={`h-8 pl-1.5 pr-3 rounded-full text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${admin.dev_mode_access ? 'bg-orange-100 text-orange-700' : 'bg-zinc-100 text-zinc-500 hover:bg-zinc-200'}`}
+                        title={admin.dev_mode_access ? 'Development mode turns on when they sign in — click to remove' : 'Give development mode (turns on when they sign in)'}
+                        data-testid={`dev-mode-${admin.id}`}
+                      >
+                        <span className="w-5 h-5 rounded-full bg-white flex items-center justify-center"><KoodhMark className="w-3.5 h-3.5" color="#f97316" /></span>
+                        {admin.dev_mode_access ? 'Dev mode' : 'No dev mode'}
                       </button>
                     )}
                     {(isPrimary || isNetworkAdmin) && !admin.is_primary_network_admin && admin.id !== user?.id && (

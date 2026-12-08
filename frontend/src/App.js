@@ -17,6 +17,7 @@ import FocusSetup from './components/shell/FocusSetup';
 import { InboxLayer } from './components/inbox/NotificationCenter';
 import { SupportLayer, SupportRoute } from './components/support/SupportCenter';
 import Announcements from './components/shell/Announcements';
+import SupportQueueBar from './components/support/SupportQueueBar';
 import ClaraGuideOverlay from './components/ClaraGuideOverlay';
 import { TopLoaderProvider } from './components/TopLoader';
 import SessionWarningModal from './components/SessionWarningModal';
@@ -364,6 +365,7 @@ function App() {
               <SupportLayer />
               <DevModeLayer />
               <Announcements />
+              <SupportQueueBar />
               <TeamCallLayer />
             </TeamCallProvider>
             </InboxProvider>

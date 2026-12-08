@@ -28,3 +28,18 @@ async def queue_staff(channel: str) -> list:
         if q["signed_in"] and q.get(channel, True):
             out.append(u)
     return out
+
+
+async def sign_in_on_login(user_id: str):
+    """Koodh Support Staff land in the queue automatically when they sign in.
+    Someone already in the queue (on another device) keeps their running time."""
+    from datetime import datetime, timezone
+    user = await db.users.find_one({"id": user_id}, {"_id": 0, "is_support_staff": 1, "support_queue": 1})
+    if not user or not user.get("is_support_staff"):
+        return
+    q = queue_settings(user)
+    if q["signed_in"] and q.get("signed_in_at"):
+        return
+    q["signed_in"] = True
+    q["signed_in_at"] = datetime.now(timezone.utc).isoformat()
+    await db.users.update_one({"id": user_id}, {"$set": {"support_queue": q}})

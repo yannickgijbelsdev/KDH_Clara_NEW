@@ -48,7 +48,7 @@ export default function ProfileDock({ user, badge = 0, children }) {
 
   return (
     <div ref={dockRef} className="fixed bottom-6 right-6 z-[60] clara-dock-in flex flex-col items-center gap-3" data-testid="profile-dock">
-      {user?.is_support_staff && <DevModeButton />}
+      {(user?.dev_mode_access ?? user?.is_support_staff) && <DevModeButton />}
       {user?.is_support_staff && <SupportQueueButton />}
       <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
         <DropdownMenuTrigger asChild>

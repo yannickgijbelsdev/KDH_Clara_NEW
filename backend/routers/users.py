@@ -725,7 +725,8 @@ async def get_network_admins(current_user: dict = Depends(get_current_user)):
         {"is_network_admin": True},
         {"_id": 0, "password_hash": 0, "totp_secret": 0}
     ).to_list(50)
-    
+    for a in admins:
+        a["dev_mode_access"] = bool(a.get("dev_mode_access", a.get("is_support_staff")))
     return admins
 
 

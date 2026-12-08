@@ -8,6 +8,7 @@ import { Switch } from '../ui/switch';
 import { getAvatarUrl } from '../../utils/avatar';
 import { confirmAction } from '../../lib/dialogs';
 import { timeAgo, useInbox } from '../../lib/inbox';
+import { OPEN_SUPPORT_QUEUE, refreshSupportQueue, setQueueSignedIn, useSupportQueue } from '../../lib/supportQueue';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -136,29 +137,23 @@ function Announce({ onSent }) {
 export default function SupportQueueButton() {
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
-  const [data, setData] = useState(null);
-  const [tab, setTab] = useState('queue');
-
+  const data = useSupportQueue(true);
   const { subscribe } = useInbox();
+  // A ticket notification: update the count right away.
+  useEffect(() => subscribe((item) => { if (item?.kind === 'ticket') refreshSupportQueue(); }), [subscribe]);
 
-  const load = useCallback(() => axios.get(`${API}/support-staff/me`).then(({ data: d }) => setData(d)).catch(() => {}), []);
-  // The count covers tickets from every site. Refresh it often, right away when
-  // a ticket notification comes in, and when the tab gets focus again.
+  // The queue bar's "Koodh Support Queue" chip opens this panel.
   useEffect(() => {
-    load();
-    const t = setInterval(() => { if (document.visibilityState === 'visible') load(); }, 15000);
-    const onFocus = () => load();
-    window.addEventListener('focus', onFocus);
-    return () => { clearInterval(t); window.removeEventListener('focus', onFocus); };
-  }, [load]);
-  useEffect(() => subscribe((item) => { if (item?.kind === 'ticket') load(); }), [subscribe, load]);
+    const onOpen = () => { setOpen(true); refreshSupportQueue(); };
+    window.addEventListener(OPEN_SUPPORT_QUEUE, onOpen);
+    return () => window.removeEventListener(OPEN_SUPPORT_QUEUE, onOpen);
+  }, []);
 
   const update = async (patch) => {
-    setData((d) => ({ ...d, queue: { ...d.queue, ...patch } }));
     try {
-      await axios.put(`${API}/support-staff/me`, patch);
+      await setQueueSignedIn(patch);
       if (patch.signed_in !== undefined) toast.success(patch.signed_in ? 'Signed in to the Support Queue' : 'Signed out of the Support Queue');
-    } catch { load(); }
+    } catch { refreshSupportQueue(); }
   };
 
   if (!data?.is_staff) return null;
@@ -166,7 +161,7 @@ export default function SupportQueueButton() {
   const waiting = data.stats?.waiting || 0;
 
   return (
-    <Popover open={open} onOpenChange={(v) => { setOpen(v); if (v) load(); }}>
+    <Popover open={open} onOpenChange={(v) => { setOpen(v); if (v) refreshSupportQueue(); }}>
       <PopoverTrigger asChild>
         <button
           type="button"

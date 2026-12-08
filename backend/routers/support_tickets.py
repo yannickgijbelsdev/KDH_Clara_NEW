@@ -30,6 +30,10 @@ class CreateTicketBody(BaseModel):
     main_site_id: Optional[str] = ""
     diagnostics: Optional[dict] = None  # environment, detected problem and the page/API trail from the browser
 
+class AssignBody(BaseModel):
+    user_id: Optional[str] = None  # None: nobody
+
+
 class UpdateStatusBody(BaseModel):
     status: str  # open, searching, solved, closed
 
@@ -277,6 +281,36 @@ async def update_ticket_status(ticket_id: str, body: UpdateStatusBody, current_u
     asyncio.create_task(_notify())
 
     return {"status": body.status}
+
+
+@support_router.put("/{ticket_id}/assign")
+async def assign_ticket(ticket_id: str, body: AssignBody, current_user: dict = Depends(get_current_user)):
+    """Put a ticket on a Koodh Support colleague's name (or on your own, or on nobody)."""
+    if not current_user.get("is_support_staff"):
+        raise HTTPException(status_code=403, detail="Koodh Support Staff only")
+    ticket = await db.support_tickets.find_one({"id": ticket_id}, {"_id": 0, "id": 1, "subject": 1, "assigned_to": 1})
+    if not ticket:
+        raise HTTPException(status_code=404, detail="Ticket not found")
+    target = None
+    if body.user_id:
+        target = await db.users.find_one(
+            {"id": body.user_id, "is_support_staff": True, "is_blocked": {"$ne": True}},
+            {"_id": 0, "id": 1, "name": 1},
+        )
+        if not target:
+            raise HTTPException(status_code=400, detail="Tickets can only go to Koodh Support colleagues")
+    now = datetime.now(timezone.utc).isoformat()
+    await db.support_tickets.update_one({"id": ticket_id}, {"$set": {
+        "assigned_to": target["id"] if target else None,
+        "assigned_to_name": target.get("name", "") if target else None,
+        "assigned_by": current_user.get("id"),
+        "assigned_at": now if target else None,
+    }})
+    if target and target["id"] != current_user.get("id") and target["id"] != ticket.get("assigned_to"):
+        notify_later([target["id"]], "ticket", f"{current_user.get('name', 'A colleague')} gave you “{ticket['subject']}”", "",
+                     link=f"/network?section=support-tickets&ticket={ticket_id}", actor=current_user)
+    return {"id": ticket_id, "assigned_to": target["id"] if target else None,
+            "assigned_to_name": target.get("name", "") if target else None}
 
 
 @support_router.post("/{ticket_id}/messages")

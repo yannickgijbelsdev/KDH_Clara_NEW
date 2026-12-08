@@ -7,6 +7,7 @@ import { ArrowRight, Info, Megaphone, PartyPopper, TriangleAlert, Wrench, X } fr
 import { useAuth } from '../../context/AuthContext';
 import { useInbox } from '../../lib/inbox';
 import { KoodhMark } from '../support/SupportQueue';
+import { isFreshLogin } from '../../lib/supportQueue';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -36,12 +37,7 @@ export default function Announcements() {
   useEffect(() => {
     if (!user) { setItems([]); return undefined; }
     // "After sign-in" messages only show in the session that just signed in.
-    try {
-      if (sessionStorage.getItem('clara-fresh-login') === '1') {
-        setFresh(true);
-        sessionStorage.removeItem('clara-fresh-login');
-      }
-    } catch { /* storage unavailable */ }
+    if (isFreshLogin()) setFresh(true);
     load();
     const t = setInterval(load, 120000);
     return () => clearInterval(t);
@@ -75,7 +71,7 @@ export default function Announcements() {
             initial={{ x: '-50%', y: -20, opacity: 0 }}
             animate={{ x: '-50%', y: 0, opacity: 1 }}
             exit={{ x: '-50%', y: -20, opacity: 0 }}
-            className="fixed z-[95] top-3 [.clara-dev-on_&]:top-[68px] left-1/2 w-[calc(100vw-32px)] max-w-xl rounded-full bg-white clara-soft shadow-[0_18px_50px_rgba(16,24,40,0.16)] pl-2 pr-2 py-2 flex items-center gap-3"
+            className="fixed z-[95] top-3 [.clara-dev-on_&]:top-[68px] [.clara-queue-on_&]:top-[68px] [.clara-dev-on.clara-queue-on_&]:top-[124px] left-1/2 w-[calc(100vw-32px)] max-w-xl rounded-full bg-white clara-soft shadow-[0_18px_50px_rgba(16,24,40,0.16)] pl-2 pr-2 py-2 flex items-center gap-3"
             data-testid="announcement-banner"
           >
             <span className={`shrink-0 h-8 px-3 rounded-full text-[11px] font-semibold inline-flex items-center gap-1.5 ${LOOK[banner.severity]?.chip || LOOK.info.chip}`}>

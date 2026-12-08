@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom';
 import { useLocation } from 'react-router-dom';
 import { X, Trash2, Download, Copy, Maximize2, Minimize2, RotateCw, Search, PanelBottom } from 'lucide-react';
 import { KoodhMark } from '../support/SupportQueue';
+import { isFreshLogin } from '../../lib/supportQueue';
 import { toast } from 'sonner';
 import { useAuth } from '../../context/AuthContext';
 import {
@@ -16,7 +17,8 @@ export function useDevMode() {
   return { on: isDevModeOn(), state: getState() };
 }
 
-const canUse = (user) => !!user?.is_support_staff;
+// Set per network admin (Network → Admins); it turns on by itself when they sign in.
+const canUse = (user) => !!(user?.dev_mode_access ?? user?.is_support_staff);
 
 /** The toggle for Koodh Support. Lives in the profile dock on every page. */
 export function DevModeButton({ className = '' }) {
@@ -86,7 +88,7 @@ export default function DevModeLayer() {
   useEffect(() => {
     if (loading) return;
     if (!canUse(user) && isDevModeOn()) setDevMode(false, false);
-    if (canUse(user) && savedDevMode() && !isDevModeOn()) setDevMode(true, true);
+    if (canUse(user) && (savedDevMode() || isFreshLogin()) && !isDevModeOn()) setDevMode(true, true);
   }, [user, loading]);
 
   // Ctrl/Cmd + Shift + D

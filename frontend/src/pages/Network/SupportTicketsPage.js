@@ -19,6 +19,8 @@ import {
 } from 'lucide-react';
 import { Button } from '../../components/ui/button';
 import DiagnosticsView from '../../components/support/DiagnosticsView';
+import AssigneePicker, { StaffAvatar, staffList } from '../../components/support/AssigneePicker';
+import { useSupportQueue } from '../../lib/supportQueue';
 import axios from 'axios';
 import { useAuth } from '../../context/AuthContext';
 import data from '@emoji-mart/data';
@@ -43,6 +45,9 @@ export default function SupportTicketsPage({ inline, onClose }) {
   const { token, user } = useAuth();
   const headers = { Authorization: `Bearer ${token}` };
   const isAdmin = user?.is_system_admin || user?.is_network_admin;
+  const isStaff = !!user?.is_support_staff;
+  const queue = useSupportQueue(isStaff);
+  const staff = staffList(queue);
 
   const [tickets, setTickets] = useState([]);
   const [selectedTicket, setSelectedTicket] = useState(null);
@@ -227,10 +232,16 @@ export default function SupportTicketsPage({ inline, onClose }) {
                       <div className="flex items-center gap-2">
                         <p className={`text-sm truncate ${hasUnread ? 'font-bold text-zinc-900' : 'font-medium text-zinc-700'}`}>{t.subject}</p>
                       </div>
-                      <p className="text-xs text-zinc-400 truncate mt-0.5">{t.user_name}</p>
+                      <p className="text-xs text-zinc-400 truncate mt-0.5">{[t.user_name, t.site_name].filter(Boolean).join(' · ')}</p>
                       <div className="flex items-center gap-2 mt-1.5">
                         <span className={`text-[10px] px-2 py-0.5 rounded-full font-medium ${sc.bgColor} ${sc.textColor}`}>{sc.label}</span>
                         <span className="text-[10px] text-zinc-300">{new Date(t.updated_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</span>
+                        {isAdmin && t.assigned_to && (
+                          <span className="ml-auto inline-flex items-center gap-1 text-[10.5px] text-zinc-500" title={`On ${t.assigned_to_name}'s name`}>
+                            <StaffAvatar person={staff.find((p) => p.id === t.assigned_to) || { name: t.assigned_to_name }} size="w-4 h-4" />
+                            {t.assigned_to === user?.id ? 'You' : t.assigned_to_name?.split(' ')[0]}
+                          </span>
+                        )}
                       </div>
                     </div>
                     {hasUnread && <div className="w-2.5 h-2.5 rounded-full bg-[#7380b6] mt-2 flex-shrink-0" />}
@@ -278,6 +289,16 @@ export default function SupportTicketsPage({ inline, onClose }) {
                     </span>
                   )}
                 </button>
+              )}
+              {isStaff && (
+                <AssigneePicker
+                  ticket={ticketDetail}
+                  staff={staff}
+                  onChange={(res) => {
+                    setTicketDetail((d) => ({ ...d, ...res }));
+                    setTickets((list) => list.map((t) => (t.id === res.id ? { ...t, ...res } : t)));
+                  }}
+                />
               )}
               {/* Status dropdown (admin only) */}
               {isAdmin && (

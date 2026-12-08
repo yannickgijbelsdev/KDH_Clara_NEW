@@ -699,6 +699,9 @@ async def get_me(current_user: dict = Depends(get_current_user)):
         "is_blocked": current_user.get('is_blocked', False),
         "force_2fa": force_2fa,
         "is_support_staff": bool(current_user.get("is_support_staff")),
+        # Development mode is set per network admin; before that switch existed
+        # it came with Koodh Support Staff.
+        "dev_mode_access": bool(current_user.get("dev_mode_access", current_user.get("is_support_staff"))),
     }
 
 
