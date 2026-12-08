@@ -32,14 +32,17 @@ export function DevModeButton({ className = '' }) {
       aria-pressed={on}
       aria-label={on ? 'Turn off development mode' : 'Turn on development mode'}
       title={on ? 'Development mode is on (Ctrl+Shift+D)' : 'Development mode (Ctrl+Shift+D)'}
-      className={`relative w-12 h-14 rounded-2xl flex flex-col items-center justify-center gap-0.5 shadow-[0_10px_24px_rgba(15,23,42,0.18)] transition-colors ${
-        on ? 'bg-orange-50 ring-2 ring-orange-400' : 'bg-white hover:bg-orange-50'
-      } ${className}`}
+      className={`relative block rounded-full shadow-lg transition-transform hover:scale-105 ${on ? 'ring-[3px] ring-orange-400' : 'ring-2 ring-white'} ${className}`}
       data-testid="dev-mode-toggle"
     >
-      <KoodhMark className="w-6 h-6" color="#f97316" />
-      <span className={`text-[10px] font-bold leading-none ${on ? 'text-orange-600' : 'text-zinc-500'}`}>Dev</span>
-      {on && <span className="absolute -top-1 -right-1 w-3 h-3 rounded-full bg-orange-500 ring-2 ring-white" />}
+      {on && <span className="absolute -inset-1 rounded-full bg-orange-400 opacity-40 clara-ping" aria-hidden="true" />}
+      <span className="relative w-12 h-12 rounded-full bg-white flex items-center justify-center">
+        <KoodhMark className="w-6 h-6" color={on ? '#f97316' : '#fb923c'} />
+      </span>
+      {/* Same tag as the MCP bubble */}
+      <span className={`absolute -bottom-0.5 -right-0.5 h-4 px-1.5 rounded-full text-[9px] font-bold uppercase tracking-wide text-white flex items-center ring-2 ring-white ${on ? 'bg-orange-500' : 'bg-zinc-500'}`}>
+        Dev
+      </span>
     </button>
   );
 }
