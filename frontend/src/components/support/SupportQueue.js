@@ -159,12 +159,13 @@ export default function SupportQueueButton() {
       <PopoverTrigger asChild>
         <button
           type="button"
-          className="group relative w-11 h-11 rounded-full bg-white clara-soft flex items-center justify-center transition-transform hover:scale-105"
+          className="group relative w-12 h-14 rounded-2xl bg-white flex flex-col items-center justify-center gap-0.5 shadow-[0_10px_24px_rgba(15,23,42,0.18)] transition-colors hover:bg-[#004cb4]/5"
           title={q.signed_in ? 'Signed in to Support Queue' : 'Signed out of Support Queue'}
           data-testid="support-queue-btn"
         >
           <KoodhMark className={`w-6 h-6 ${q.signed_in ? '' : 'opacity-40 grayscale'}`} />
-          <span className={`absolute right-0 bottom-0 w-3 h-3 rounded-full ring-2 ring-white ${q.signed_in ? 'bg-emerald-500' : 'bg-zinc-300'}`} />
+          <span className="text-[10px] font-bold leading-none text-zinc-500">Support</span>
+          <span className={`absolute -bottom-1 -right-1 w-3 h-3 rounded-full ring-2 ring-white ${q.signed_in ? 'bg-emerald-500' : 'bg-zinc-300'}`} />
           {waiting > 0 && q.signed_in && (
             <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#7380b6] text-white text-[10px] font-bold flex items-center justify-center ring-2 ring-white">{waiting > 9 ? '9+' : waiting}</span>
           )}
