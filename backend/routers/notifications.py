@@ -150,9 +150,8 @@ async def send_test_email(
 
 # ── MICROSOFT 365 (GRAPH) MAIL ─────────────────────────────────
 def _graph_redirect(request: Request) -> str:
-    import os
-    base = os.environ.get("PUBLIC_API_BASE") or os.environ.get("REACT_APP_BACKEND_URL") or str(request.base_url)
-    return f"{base.rstrip('/')}/api/notifications/graph/callback"
+    from services.public_url import public_base
+    return f"{public_base(request)}/api/notifications/graph/callback"
 
 
 @notifications_router.get("/graph/status")
@@ -164,12 +163,22 @@ async def graph_status(request: Request, current_user: dict = Depends(require_sy
         "app_source": creds.get("source"),
         "app_auto": bool((await db.notification_config.find_one({"type": "graph_app"}, {"_id": 0, "created_automatically": 1}) or {}).get("created_automatically")) and creds.get("source") == "saved",
         "redirect_uri": _graph_redirect(request),
+        "app_needs_fix": await _app_reply_url_outdated(request, creds),
         "connected": bool(doc and doc.get("active", True) and doc.get("account")),
         "account": (doc or {}).get("account"),
         "account_name": (doc or {}).get("account_name"),
         "connected_at": (doc or {}).get("connected_at"),
         "last_error": (doc or {}).get("last_error"),
     }
+
+
+async def _app_reply_url_outdated(request: Request, creds: dict) -> bool:
+    """An app Clara created whose registered reply address isn't the current one
+    (apps made before the https fix have none stored)."""
+    if creds.get("source") != "saved":
+        return False
+    doc = await db.notification_config.find_one({"type": "graph_app"}, {"_id": 0, "created_automatically": 1, "redirect_uri": 1}) or {}
+    return bool(doc.get("created_automatically")) and doc.get("redirect_uri") != _graph_redirect(request)
 
 
 @notifications_router.put("/graph/app")

@@ -122,7 +122,7 @@ export default function MicrosoftMailCard({ onChange }) {
           if (r.status === 'pending') { pollRef.current = setTimeout(poll, (data.interval || 5) * 1000); return; }
           setAuto(null);
           if (r.status === 'done') {
-            toast.success(r.message || 'App created in Microsoft Entra');
+            toast.success(r.message || (r.repaired ? 'Microsoft app fixed' : 'App created in Microsoft Entra'));
             setAutoMsg(r.consent_granted ? '' : 'Approve the permissions once when you sign in with Microsoft.');
             load();
             onChange?.();
@@ -212,8 +212,18 @@ export default function MicrosoftMailCard({ onChange }) {
         )}
       </div>
 
-      {status.app_ready && !status.connected && status.app_auto && (
+      {status.app_ready && !status.connected && status.app_auto && !status.app_needs_fix && (
         <p className="mt-2 text-xs text-zinc-500">The Microsoft app was created automatically. Now sign in with the mailbox Clara should send from.</p>
+      )}
+      {status.app_needs_fix && !auto && (
+        <div className="mt-3 flex flex-wrap items-center gap-3 rounded-2xl bg-amber-50 border border-amber-200 px-4 py-3" data-testid="graph-app-needs-fix">
+          <p className="min-w-0 flex-1 text-xs text-amber-800">
+            The Microsoft app Clara created has an outdated reply address, so Microsoft refuses the sign-in (AADSTS500117). Sign in once more as administrator and Clara fixes it — no new app needed.
+          </p>
+          <button type="button" onClick={startAuto} className="h-9 px-4 rounded-full bg-amber-600 hover:bg-amber-700 text-white text-xs font-medium" data-testid="graph-fix-app-btn">
+            Fix the Microsoft app
+          </button>
+        </div>
       )}
       {autoMsg && <p className="mt-2 text-xs text-amber-700">{autoMsg}</p>}
 

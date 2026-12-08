@@ -54,8 +54,8 @@ def _hash(token: str) -> str:
 
 
 def _public_base(request: Request) -> str:
-    base = os.environ.get("PUBLIC_API_BASE") or os.environ.get("REACT_APP_BACKEND_URL") or str(request.base_url)
-    return base.rstrip("/")
+    from services.public_url import public_base
+    return public_base(request)
 
 
 # What a connector may do. Each person picks these per connector; their own

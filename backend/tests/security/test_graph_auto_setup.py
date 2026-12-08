@@ -87,3 +87,38 @@ def test_only_system_admins(client, tokens, db, monkeypatch):
     # Someone else can't pick up another admin's setup.
     r = client.post(f"/api/notifications/graph/auto-setup/{sid}/poll", headers=auth(tokens["admin_a"]))
     assert r.status_code == 403
+
+
+def test_rerun_fixes_the_reply_url_of_the_app_it_made(client, tokens, db, monkeypatch):
+    monkeypatch.setenv("PUBLIC_API_BASE", "http://clr.koodh.com")  # made https by public_base
+    _sysadmin(db)
+    calls = _fake_microsoft(monkeypatch)
+    h = auth(tokens["network_admin"])
+    # An app made earlier, registered with the old http address.
+    asyncio.run(db.notification_config.insert_one({"type": "graph_app", "client_id": "client-old", "client_secret": "x",
+                                                    "tenant": "t", "created_automatically": True, "app_object_id": "app-old"}))
+    assert client.get("/api/notifications/graph/status", headers=h).json()["app_needs_fix"] is True
+
+    import routers  # noqa: F401
+    orig = graph_setup._client
+
+    def with_patch():
+        c = orig()
+        handler = c._transport.handler
+
+        def h2(req):
+            if req.url.path == "/v1.0/applications/app-old":
+                calls.append((req.method, req.url.path, json.loads(req.content) if req.content else None))
+                return httpx.Response(200, json={"id": "app-old", "web": {"redirectUris": ["http://clr.koodh.com/api/notifications/graph/callback"]}})
+            return handler(req)
+        return httpx.AsyncClient(transport=httpx.MockTransport(h2))
+    monkeypatch.setattr(graph_setup, "_client", with_patch)
+
+    sid = client.post("/api/notifications/graph/auto-setup", headers=h).json()["setup_id"]
+    r = client.post(f"/api/notifications/graph/auto-setup/{sid}/poll", headers=h).json()
+    assert r["status"] == "done" and r.get("repaired")
+    patch = next(body for m, p, body in calls if m == "PATCH")
+    assert all(u.startswith("https://") for u in patch["web"]["redirectUris"])
+    assert not any(p == "/v1.0/applications" and m == "POST" for m, p, _ in calls)  # no second app
+    assert asyncio.run(db.notification_config.find_one({"type": "graph_app"}))["client_id"] == "client-old"
+    assert client.get("/api/notifications/graph/status", headers=h).json()["app_needs_fix"] is False

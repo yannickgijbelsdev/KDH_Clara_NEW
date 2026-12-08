@@ -104,7 +104,8 @@ async def _site_admin(request: Request, current_user: dict) -> str:
 
 
 def _redirect_uri(request: Request, provider: str) -> str:
-    base = os.environ.get("SOCIAL_REDIRECT_BASE") or os.environ.get("REACT_APP_BACKEND_URL") or str(request.base_url)
+    from services.public_url import public_base
+    base = os.environ.get("SOCIAL_REDIRECT_BASE") or public_base(request)
     return f"{base.rstrip('/')}/api/social/auth/{provider}/callback"
 
 

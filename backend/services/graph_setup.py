@@ -122,7 +122,15 @@ async def poll(setup_id: str, user_id: str, redirect_uri: str, display_name: str
             {"type": "graph_setup", "setup_id": setup_id, "status": "pending"}, {"$set": {"status": "creating"}})
         if not claimed.modified_count:
             return {"status": "pending"}
+        existing = await db.notification_config.find_one({"type": "graph_app"}, {"_id": 0})
         try:
+            if existing and existing.get("created_automatically") and existing.get("app_object_id"):
+                await fix_reply_url(http, data["access_token"], existing["app_object_id"], redirect_uri)
+                await db.notification_config.update_one({"type": "graph_app"}, {"$set": {
+                    "redirect_uri": redirect_uri, "updated_at": _now().isoformat()}})
+                msg = "The Microsoft app's reply address is fixed. Sign in with Microsoft now."
+                await _finish(setup_id, "done", msg)
+                return {"status": "done", "message": msg, "app_name": display_name, "consent_granted": bool(existing.get("consent_granted")), "repaired": True}
             result = await create_app(http, data["access_token"], redirect_uri, display_name)
         except SetupError as e:
             await _finish(setup_id, "error", str(e))
@@ -143,6 +151,7 @@ async def poll(setup_id: str, user_id: str, redirect_uri: str, display_name: str
             "secret_expires_at": result["secret_expires_at"],
             "created_automatically": True,
             "consent_granted": result["consent_granted"],
+            "redirect_uri": redirect_uri,
             "updated_at": _now().isoformat(),
         }},
         upsert=True,
@@ -227,3 +236,12 @@ async def create_app(http: httpx.AsyncClient, token: str, redirect_uri: str, dis
         "tenant": tenant,
         "consent_granted": consent,
     }
+
+
+async def fix_reply_url(http: httpx.AsyncClient, token: str, object_id: str, redirect_uri: str):
+    """Point the app Clara created earlier at the right (https) reply address."""
+    app = await _call(http, token, "GET", f"/applications/{object_id}?$select=id,web")
+    uris = [u for u in ((app.get("web") or {}).get("redirectUris") or []) if u.startswith("https://")]
+    if redirect_uri not in uris:
+        uris.append(redirect_uri)
+    await _call(http, token, "PATCH", f"/applications/{object_id}", {"web": {"redirectUris": uris}})
