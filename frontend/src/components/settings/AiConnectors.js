@@ -270,6 +270,18 @@ export default function AiConnectors({ className = 'bg-white rounded-[28px] clar
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="max-w-xl">
           <h2 className="text-base font-semibold text-zinc-900">AI connector (MCP)</h2>
+          <div className="mt-2 mb-2 flex flex-wrap items-center gap-2" data-testid="mcp-supported-apps">
+            <span className="text-xs text-zinc-400">Works with</span>
+            {[['Claude', '/brand/claude.svg'], ['ChatGPT', '/brand/chatgpt.svg']].map(([label, src]) => (
+              <span key={label} className="inline-flex items-center gap-1.5 h-8 pl-1 pr-3 rounded-full bg-zinc-50 border border-zinc-200 text-xs font-medium text-zinc-700">
+                <span className="w-6 h-6 rounded-full flex items-center justify-center" style={{ backgroundColor: '#fff' }}>
+                  <img src={src} alt="" className="w-4 h-4 object-contain" />
+                </span>
+                {label}
+              </span>
+            ))}
+            <span className="text-xs text-zinc-400">and other MCP apps</span>
+          </div>
           <p className="text-sm text-zinc-500 mt-0.5">
             Use Clara from Claude, ChatGPT or any app that speaks MCP. It can read your sites' schedules and
             articles, and — if you allow it per connector — draft, edit, publish or delete articles. Never more than your own rights.

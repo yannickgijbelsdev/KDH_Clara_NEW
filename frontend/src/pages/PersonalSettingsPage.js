@@ -320,6 +320,11 @@ const PersonalSettingsPage = () => {
             <p className="text-sm text-zinc-500 mt-0.5 mb-5">You'll get an email once it's changed.</p>
             <PasswordForm />
           </motion.section>
+
+          {/* Next to email delivery (Microsoft 365) in the other column */}
+          <motion.div {...rise(3)}>
+            <AiConnectors className={panel} />
+          </motion.div>
         </div>
 
         <div className="space-y-6">
@@ -350,9 +355,6 @@ const PersonalSettingsPage = () => {
         </div>
       </div>
 
-      <motion.div {...rise(4)}>
-        <AiConnectors className={panel} />
-      </motion.div>
     </div>
   );
 };
