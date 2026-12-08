@@ -1,5 +1,5 @@
 /* eslint-disable */
-import McpIndicator from './shell/McpIndicator';
+import McpChatHead from './chat/McpChatHead';
 import { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
@@ -234,7 +234,6 @@ export default function NetworkHeader({
                 {currentEnv.name}
               </span>
             )}
-            <McpIndicator />
             <SupportButton />
             <NotificationBell />
           </div>
@@ -242,6 +241,7 @@ export default function NetworkHeader({
       </nav>
 
       {/* Profile */}
+      <McpChatHead />
       <ProfileDock user={user} badge={supportCount}>
         <div className="px-3 py-2.5 flex items-center gap-3">
           {getAvatarUrl(user) ? (

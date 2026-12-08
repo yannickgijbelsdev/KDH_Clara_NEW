@@ -8,6 +8,7 @@ import { ThreadAvatar } from './ChatAvatar';
 import MessageList from './MessageList';
 import Composer from './Composer';
 import CallButtons from '../calls/CallButtons';
+import { useMcpHead } from './McpChatHead';
 import { API, preview, threadSubtitle, threadTitle, useConversation } from './chatShared';
 
 const RECENT_MS = 24 * 60 * 60 * 1000;
@@ -68,6 +69,7 @@ export default function ChatHeads({ mainSiteSlug, hidden = false }) {
   const [openId, setOpenId] = useState(null);
   const [dismissed, setDismissed] = useState(readHidden);
   const userId = user?.id;
+  const mcp = useMcpHead();
 
   const load = useCallback(async () => {
     try {
@@ -84,6 +86,8 @@ export default function ChatHeads({ mainSiteSlug, hidden = false }) {
   }, [hidden, load]);
 
   useEffect(() => { if (hidden) setOpenId(null); }, [hidden]);
+  // One panel at a time: opening the MCP chat closes a conversation.
+  useEffect(() => { if (mcp.isOpen) setOpenId(null); }, [mcp.isOpen]);
 
   const now = Date.now();
   const heads = threads
@@ -106,12 +110,14 @@ export default function ChatHeads({ mainSiteSlug, hidden = false }) {
     if (openId === t.id) setOpenId(null);
   };
 
-  if (hidden || !heads.length) return null;
+  if (hidden) return null;
+  if (!heads.length && !mcp.enabled) return mcp.overlays;
 
   return (
     <>
       <div className="fixed z-[74] right-[30px] flex flex-col-reverse items-center gap-3" style={{ bottom: 'calc(var(--clara-dock-top, 80px) + 16px)' }} data-testid="chat-heads">
         <AnimatePresence initial={false}>
+          {mcp.head}
           {heads.map((t) => {
             const unread = t.id === openId ? 0 : t.unread_count || 0;
             return (
@@ -126,7 +132,7 @@ export default function ChatHeads({ mainSiteSlug, hidden = false }) {
               >
                 <button
                   type="button"
-                  onClick={() => setOpenId((cur) => (cur === t.id ? null : t.id))}
+                  onClick={() => { mcp.close(); setOpenId((cur) => (cur === t.id ? null : t.id)); }}
                   className={`block rounded-full shadow-lg transition-transform hover:scale-105 ${t.id === openId ? 'ring-[3px] ring-[#7380b6]' : 'ring-2 ring-white'}`}
                   aria-label={`Chat with ${threadTitle(t, userId)}`}
                   data-testid={`chat-head-${t.id}`}
@@ -165,6 +171,7 @@ export default function ChatHeads({ mainSiteSlug, hidden = false }) {
         </AnimatePresence>
       </div>
 
+      {mcp.overlays}
       <AnimatePresence>
         {open && (
           <MiniChat
