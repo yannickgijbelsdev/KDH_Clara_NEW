@@ -104,22 +104,24 @@ function Snowdrift({ dark }) {
 
 /** An original drawing, as a silhouette: Santa in his sleigh pulled by four reindeer, a lantern glowing up front. */
 function SleighArt({ dark }) {
+  // A leaping reindeer: legs stretched out front and back, head up, branched antlers.
   const deer = (x) => (
-    <g transform={`translate(${x} 0)`} fill="currentColor">
-      <ellipse cx="18" cy="30" rx="13" ry="6.5" />
-      <path d="M8 33 l-5 9 M13 34 l-2 9 M24 34 l3 9 M28 33 l6 8" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
-      <path d="M29 27 q5 -9 9 -10 l4 1 q-1 4 -5 5 q-3 2 -6 6 z" />
-      <path d="M38 17 l-2 -7 m2 7 l3 -6 m-5 0 l-3 -3 m6 2 l3 -3" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" fill="none" />
-      <circle cx="41.5" cy="19.5" r="0.9" fill="currentColor" />
+    <g transform={`translate(${x} 6)`} fill="currentColor" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round">
+      <path stroke="none" d="M6 30 C6 24 12 21 20 21 L34 21 C38 21 40 19 42 15 L45 9 C46 7 48 6 50 7 L56 9 C58 10 58 12 56 13 L51 13 C49 13 48 15 47 18 L45 25 C44 30 40 33 34 33 L16 33 C10 33 6 32 6 30 Z" />
+      <path stroke="none" d="M46 8 L43 4 L48 7 Z" />
+      <path stroke="none" d="M8 25 C4 22 3 20 4 18 C6 20 8 21 11 22 Z" />
+      <path fill="none" strokeWidth="1.6" d="M47 7 C45 2 41 0 37 -1 M43 2 L42 -3 M40 0 L37 -4 M49 6 C50 1 53 -1 56 -2 M52 1 L53 -4" />
+      <path fill="none" strokeWidth="2.6" d="M38 31 L46 37 L52 36 M34 32 L41 40 L46 41" />
+      <path fill="none" strokeWidth="2.6" d="M13 31 L5 37 L0 36 M17 32 L11 40 L6 42" />
     </g>
   );
   return (
     <svg width="300" height="70" viewBox="0 0 300 70" aria-hidden="true" style={{ color: dark ? '#e2e8f0' : '#0f172a', opacity: dark ? 0.28 : 0.16 }}>
       {/* reins */}
-      <path d="M86 40 C120 34 160 34 200 32 S250 30 270 28" stroke="currentColor" strokeWidth="1.2" fill="none" opacity="0.9" />
-      {deer(205)}
-      {deer(160)}
-      {deer(115)}
+      <path d="M86 38 C110 36 140 35 170 34 S230 33 268 32" stroke="currentColor" strokeWidth="1.2" fill="none" />
+      {deer(222)}
+      {deer(164)}
+      {deer(106)}
       {/* sleigh */}
       <path d="M8 34 h62 q10 0 14 -10 l4 0 q-2 22 -22 24 h-52 q-8 0 -8 -7 z" fill="currentColor" />
       <path d="M4 52 h70 q10 0 14 -6" stroke="currentColor" strokeWidth="2.4" fill="none" strokeLinecap="round" />
