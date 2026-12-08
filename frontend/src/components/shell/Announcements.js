@@ -81,9 +81,20 @@ export default function Announcements() {
             <span className={`shrink-0 h-8 px-3 rounded-full text-[11px] font-semibold inline-flex items-center gap-1.5 ${LOOK[banner.severity]?.chip || LOOK.info.chip}`}>
               <Megaphone className="w-3.5 h-3.5" />{LOOK[banner.severity]?.label || 'Announcement'}
             </span>
-            <p className="min-w-0 flex-1 text-[13px] text-zinc-800 truncate" title={banner.body}>
-              <span className="font-semibold">{banner.title}</span>{banner.body ? <span className="text-zinc-500"> — {banner.body}</span> : null}
-            </p>
+            <div className="group/ann min-w-0 flex-1 outline-none" tabIndex={0} data-testid="announcement-banner-text">
+              <p className="text-[13px] text-zinc-800 truncate">
+                <span className="font-semibold">{banner.title}</span>{banner.body ? <span className="text-zinc-500"> — {banner.body}</span> : null}
+              </p>
+              {/* Full text on hover or keyboard focus: the line above is cut off. */}
+              <div
+                role="tooltip"
+                className="pointer-events-none absolute left-0 right-0 top-full mt-2 rounded-3xl bg-white clara-soft shadow-[0_18px_50px_rgba(16,24,40,0.18)] px-5 py-4 text-[13px] leading-relaxed text-zinc-800 opacity-0 -translate-y-1 transition-[opacity,transform] duration-200 group-hover/ann:opacity-100 group-hover/ann:translate-y-0 group-focus/ann:opacity-100 group-focus/ann:translate-y-0"
+                data-testid="announcement-banner-full"
+              >
+                <div className="font-semibold text-zinc-900">{banner.title}</div>
+                {banner.body && <div className="mt-1 text-zinc-600 whitespace-pre-line break-words">{banner.body}</div>}
+              </div>
+            </div>
             {banners.length > 1 && <span className="text-[11px] text-zinc-400 shrink-0">+{banners.length - 1}</span>}
             {banner.link && (
               <button type="button" onClick={() => open(banner)} className="shrink-0 h-8 px-3 rounded-full bg-zinc-900 text-white text-xs font-medium inline-flex items-center gap-1">Open <ArrowRight className="w-3 h-3" /></button>

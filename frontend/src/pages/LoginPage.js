@@ -13,11 +13,6 @@ import { getAuthToken } from '../lib/authToken';
 
 const API = process.env.REACT_APP_BACKEND_URL;
 
-const resolveUrl = (url) => {
-  if (!url) return null;
-  return url.startsWith('/') ? `${API}${url}` : url;
-};
-
 // Lines that rotate on the brand panel next to the form.
 const HIGHLIGHTS = [
   { title: 'Radio, live.', text: 'Shows, schedule and RDS with RT+ in one place.' },
@@ -50,7 +45,6 @@ const LoginPage = () => {
   const { branding } = useBranding();
 
   const platformName = branding.platform_name || 'Koodh Clara';
-  const logoUrl = branding.logo_type === 'image' && branding.logo_url ? resolveUrl(branding.logo_url) : null;
 
   const [highlight, setHighlight] = useState(0);
   useEffect(() => {
@@ -208,12 +202,9 @@ const LoginPage = () => {
         {/* Form */}
         <div className="flex items-center justify-center rounded-[32px] bg-white/70 backdrop-blur-xl lg:bg-white px-6 py-12 sm:px-12" data-testid="login-card">
           <div className="w-full max-w-[380px]">
-            <div className="lg:hidden mb-10 flex items-center gap-3">
-              <img src="/clara-chevron.png" alt="" className="h-7 w-auto object-contain" />
-              <span className="h-6 w-px bg-zinc-300" />
+            <div className="lg:hidden mb-10">
               <span className="font-display text-lg font-bold text-zinc-900 tracking-tight">{platformName}</span>
             </div>
-            {logoUrl && <img src={logoUrl} alt="" className="h-9 max-w-[180px] object-contain mb-8" />}
 
             <AnimatePresence mode="wait" initial={false}>
               {view === 'login' && (

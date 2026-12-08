@@ -209,3 +209,7 @@
 .theme-dark .data-\[state\=active\]\:bg-zinc-900[data-state=active]{background-color:rgb(42 49 64)}
 .theme-dark .divide-black\/\[0\.05\]>:not([hidden])~:not([hidden]){border-color:rgba(255,255,255,0.06)}
 .theme-dark .text-rose-700{color:rgb(253 164 175)}
+/* Hover backgrounds that had no dark version yet (they turned light and hid the text) */
+.theme-dark .hover\:bg-zinc-50\/60:hover{background-color:rgb(27 32 41 / 0.6)}
+.theme-dark .hover\:bg-rose-100:hover{background-color:rgb(244 63 94 / 0.2)}
+.theme-dark .hover\:bg-amber-200:hover{background-color:rgb(245 158 11 / 0.28)}
