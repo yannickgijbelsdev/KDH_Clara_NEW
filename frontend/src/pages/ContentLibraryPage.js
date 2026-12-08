@@ -12,8 +12,6 @@ import {
   ChevronRight,
   Check,
   CalendarDays,
-  CheckSquare,
-  Square,
   Trash2,
   AlertTriangle,
 } from 'lucide-react';
@@ -53,13 +51,53 @@ const typeLabels = {
 };
 
 const statusColors = {
-  draft: 'bg-zinc-500/20 text-zinc-400',
-  ready: 'bg-violet-500/20 text-violet-400',
+  draft: 'bg-zinc-500/15 text-zinc-500',
+  ready: 'bg-[#7380b6]/15 text-[#5f6ca3]',
+  published: 'bg-emerald-500/15 text-emerald-600',
 };
+const statusDots = { draft: 'bg-zinc-400', ready: 'bg-[#7380b6]', published: 'bg-emerald-500' };
+
+/** Status as a Clara pill: a dot and the word, no tick marks. */
+function StatusPill({ status }) {
+  if (!statusLabels[status]) return null;
+  return (
+    <span className={`inline-flex items-center gap-1.5 h-6 px-2.5 rounded-full text-[11px] font-semibold flex-shrink-0 ${statusColors[status] || statusColors.draft}`}
+      data-testid={`status-pill-${status}`}>
+      <span className={`w-1.5 h-1.5 rounded-full ${statusDots[status] || statusDots.draft}`} />
+      {statusLabels[status]}
+    </span>
+  );
+}
+
+/**
+ * Round selection marker on the article image. Hidden until you hover the
+ * row, always visible once something is selected; selected = filled
+ * periwinkle with a white tick, like the active pill in the rail.
+ */
+function SelectMarker({ selected, selecting, onToggle, testId }) {
+  return (
+    <button
+      type="button"
+      role="checkbox"
+      aria-checked={selected}
+      aria-label={selected ? 'Deselect article' : 'Select article'}
+      onClick={(e) => { e.stopPropagation(); onToggle(); }}
+      data-testid={testId}
+      className={`absolute -top-2 -left-2 w-6 h-6 rounded-full flex items-center justify-center ring-[3px] ring-white shadow-[0_4px_12px_rgba(15,23,42,0.18)] transition-all duration-200 ${
+        selected
+          ? 'bg-[#7380b6] text-white scale-100 opacity-100'
+          : `bg-white/95 text-transparent hover:text-[#7380b6] border border-zinc-300 ${selecting ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100'}`
+      }`}
+    >
+      <Check className="w-3.5 h-3.5" strokeWidth={3} />
+    </button>
+  );
+}
 
 const statusLabels = {
   draft: 'Draft',
   ready: 'Ready',
+  published: 'Published',
 };
 
 // Helper to get featured image URL (S3 or local)
@@ -758,29 +796,16 @@ const ContentLibraryPage = () => {
                 key={item.id}
                 data-testid={`content-item-${index}`}
                 onClick={() => navigate(buildPath(`/content/${item.id}`))}
-                className={`bg-white border rounded-xl p-5 cursor-pointer hover:bg-white/70 hover:border-white/80 transition-all duration-200 group ${
-                  selectedIds.has(item.id) ? 'border-[#7380b6]/40 ring-2 ring-[#7380b6]/24' : 'border-zinc-200'
+                className={`border rounded-[22px] p-5 cursor-pointer transition-all duration-200 group ${
+                  selectedIds.has(item.id)
+                    ? 'bg-[#7380b6]/[0.07] border-[#7380b6]/40 ring-2 ring-[#7380b6]/20'
+                    : 'bg-white border-zinc-200 hover:bg-white/70 hover:border-white/80'
                 }`}
               >
                 <div className="flex items-start justify-between">
                   <div className="flex items-start gap-4">
-                    {/* Bulk-select checkbox (only when clara_publish is enabled) */}
-                    {claraPublishEnabled && (
-                      <button
-                        type="button"
-                        onClick={(e) => { e.stopPropagation(); toggleSelect(item.id); }}
-                        data-testid={`select-item-${item.id}`}
-                        className="mt-1 w-5 h-5 rounded-md flex items-center justify-center text-zinc-400 hover:text-zinc-700 hover:bg-zinc-100 transition-colors"
-                        aria-label="Select for bulk publish"
-                      >
-                        {selectedIds.has(item.id) ? (
-                          <CheckSquare className="w-4 h-4 text-[#7380b6]" />
-                        ) : (
-                          <Square className="w-4 h-4" />
-                        )}
-                      </button>
-                    )}
-                    {/* Featured Image Thumbnail — transparent fallback when none set */}
+                    {/* Featured image; with bulk publish on, it also carries the selection marker */}
+                    <div className="relative flex-shrink-0">
                     {featuredImageUrl ? (
                       <div className="w-16 h-16 rounded-lg overflow-hidden bg-transparent flex-shrink-0">
                         <img
@@ -812,6 +837,15 @@ const ContentLibraryPage = () => {
                         <img src="/show-placeholder.png" alt="" className="w-full h-full object-contain" />
                       </div>
                     )}
+                    {claraPublishEnabled && (
+                      <SelectMarker
+                        selected={selectedIds.has(item.id)}
+                        selecting={selectedIds.size > 0}
+                        onToggle={() => toggleSelect(item.id)}
+                        testId={`select-item-${item.id}`}
+                      />
+                    )}
+                    </div>
                     <div>
                       <div className="flex items-center gap-2 mb-1">
                         <h3 className="text-lg font-semibold text-zinc-900 group-hover:text-[#7380b6] transition-colors">
@@ -849,15 +883,7 @@ const ContentLibraryPage = () => {
                             <AlertTriangle className="w-3 h-3" strokeWidth={2.5} />
                           </span>
                         )}
-                        {item.status === 'ready' ? (
-                          <span title="Ready" style={{ color: '#ffffff' }} className="w-5 h-5 rounded-full bg-[#7c1ac8] flex items-center justify-center flex-shrink-0">
-                            <Check className="w-3 h-3" strokeWidth={2.5} />
-                          </span>
-                        ) : (
-                          <span className={`px-2 py-0.5 rounded text-xs font-medium ${statusColors[item.status]}`}>
-                            {statusLabels[item.status]}
-                          </span>
-                        )}
+                        <StatusPill status={item.status} />
                       </div>
                       
                       {(item.excerpt || item.body) && (

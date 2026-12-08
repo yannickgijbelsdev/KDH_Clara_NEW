@@ -128,11 +128,11 @@ async def get_content_with_publish_statuses(content_id: str, team_id: str = None
 
     # Add approver name + avatar
     if content.get("approved_by"):
-        approver = await db.users.find_one({"id": content["approved_by"]}, {"_id": 0, "name": 1, "avatar": 1})
+        approver = await db.users.find_one({"id": content["approved_by"]}, {"_id": 0, "name": 1, "avatar": 1, "avatar_url": 1})
         if approver:
+            from services.avatars import avatar_url_of
             content["approved_by_name"] = approver.get("name", "Unknown")
-            _av = approver.get("avatar") or {}
-            content["approved_by_avatar"] = _av.get("s3_url") or (f"/api/uploads/avatars/{_av['file_key']}" if _av.get("file_key") else None)
+            content["approved_by_avatar"] = avatar_url_of(approver)
     
     publish_statuses = await db.content_item_publishes.find(
         {"content_item_id": content_id},

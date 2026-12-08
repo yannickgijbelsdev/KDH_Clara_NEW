@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from database import db
+from services.avatars import avatar_url_of
 from services.auth import get_current_user
 from services.inbox import notify
 from services.support_queue import queue_settings
@@ -40,13 +41,13 @@ async def my_queue(current_user: dict = Depends(get_current_user)):
         return {"is_staff": False}
     open_count = await db.support_tickets.count_documents({"status": "open"})
     waiting = await db.support_tickets.count_documents({"has_unread_admin": True})
-    staff = await db.users.find({"is_support_staff": True}, {"_id": 0, "id": 1, "name": 1, "avatar_url": 1, "support_queue": 1}).to_list(100)
+    staff = await db.users.find({"is_support_staff": True}, {"_id": 0, "id": 1, "name": 1, "avatar": 1, "avatar_url": 1, "support_queue": 1}).to_list(100)
     return {
         "is_staff": True,
         "queue": queue_settings(current_user),
         "stats": {"open": open_count, "waiting": waiting},
         "colleagues": [
-            {"id": u["id"], "name": u.get("name"), "avatar_url": u.get("avatar_url"), "signed_in": queue_settings(u)["signed_in"]}
+            {"id": u["id"], "name": u.get("name"), "avatar_url": avatar_url_of(u), "signed_in": queue_settings(u)["signed_in"]}
             for u in staff if u["id"] != current_user["id"]
         ],
     }

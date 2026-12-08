@@ -17,6 +17,7 @@ from fastapi import FastAPI, APIRouter, WebSocket, WebSocketDisconnect, Depends,
 from fastapi.responses import PlainTextResponse, FileResponse, Response
 from starlette.middleware.cors import CORSMiddleware
 import os
+from services.avatars import avatar_url_of
 import re
 import logging
 import asyncio
@@ -1053,7 +1054,7 @@ async def liveblog_websocket(websocket: WebSocket, content_id: str):
     user_info = {
         "id": user.get("id"),
         "name": user.get("name", "Editor"),
-        "avatar_url": user.get("avatar_url"),
+        "avatar_url": avatar_url_of(user),
     }
     await ws_manager.connect(websocket, room_id, user_info)
     try:

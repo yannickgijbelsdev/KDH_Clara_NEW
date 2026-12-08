@@ -13,6 +13,7 @@ import { KIND_LABELS, dayLabel, inboxApi, timeAgo, useInbox } from '../../lib/in
 import { confirmAction } from '../../lib/dialogs';
 import { useAuth } from '../../context/AuthContext';
 import { playChime } from '../../lib/chime';
+import { getAvatarUrl } from '../../utils/avatar';
 
 const KIND = {
   approval: { icon: ClipboardCheck, tint: 'bg-violet-100 text-violet-700' },
@@ -39,7 +40,7 @@ function Face({ item }) {
   if (item.actor_avatar) {
     return (
       <span className="relative shrink-0">
-        <img src={item.actor_avatar} alt="" className="w-9 h-9 rounded-full object-cover bg-zinc-100" />
+        <img src={getAvatarUrl({ avatar_url: item.actor_avatar, name: item.actor_name, id: item.actor_id })} alt="" className="w-9 h-9 rounded-full object-cover bg-zinc-100" />
         <span className="absolute -bottom-1 -right-1 ring-2 ring-white rounded-full"><KindIcon kind={item.kind} size={18} /></span>
       </span>
     );

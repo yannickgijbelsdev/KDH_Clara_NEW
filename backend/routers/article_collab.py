@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from database import db
+from services.avatars import avatar_url_of
 from services.auth import get_current_user
 from services.inbox import notify
 from services.main_site_context import get_main_site_id_from_header
@@ -38,7 +39,7 @@ async def _members(main_site_id: Optional[str], ids: List[str]) -> dict:
     ids = [i for i in dict.fromkeys(ids) if i]
     if not ids:
         return {}
-    users = {u["id"]: u async for u in db.users.find({"id": {"$in": ids}}, {"_id": 0, "id": 1, "name": 1, "avatar_url": 1, "is_network_admin": 1})}
+    users = {u["id"]: u async for u in db.users.find({"id": {"$in": ids}}, {"_id": 0, "id": 1, "name": 1, "avatar": 1, "avatar_url": 1, "is_network_admin": 1})}
     if main_site_id:
         on_site = {r["user_id"] async for r in db.main_site_users.find({"main_site_id": main_site_id, "user_id": {"$in": ids}}, {"_id": 0, "user_id": 1})}
         users = {k: v for k, v in users.items() if k in on_site or v.get("is_network_admin")}
@@ -46,7 +47,7 @@ async def _members(main_site_id: Optional[str], ids: List[str]) -> dict:
 
 
 def _person(u: dict) -> dict:
-    return {"id": u["id"], "name": u.get("name"), "avatar_url": u.get("avatar_url")}
+    return {"id": u["id"], "name": u.get("name"), "avatar_url": avatar_url_of(u)}
 
 
 @collab_router.get("")
@@ -126,7 +127,7 @@ async def add_todo(content_id: str, body: TodoIn, request: Request, current_user
     todo = {
         "id": str(uuid.uuid4()), "content_id": content_id, "text": body.text.strip(),
         "assignee_id": assignee["id"] if assignee else None, "assignee_name": assignee.get("name") if assignee else None,
-        "assignee_avatar": assignee.get("avatar_url") if assignee else None, "due": body.due,
+        "assignee_avatar": avatar_url_of(assignee) if assignee else None, "due": body.due,
         "done": False, "created_by": current_user["id"], "created_by_name": current_user.get("name"),
         "created_at": _now().isoformat(), "main_site_id": item.get("main_site_id"),
     }
@@ -157,7 +158,7 @@ async def update_todo(content_id: str, todo_id: str, body: TodoPatch, request: R
             a = people.get(body.assignee_id)
             if not a:
                 raise HTTPException(status_code=400, detail="This person doesn't have access to this site")
-            upd.update(assignee_id=a["id"], assignee_name=a.get("name"), assignee_avatar=a.get("avatar_url"))
+            upd.update(assignee_id=a["id"], assignee_name=a.get("name"), assignee_avatar=avatar_url_of(a))
         else:
             upd.update(assignee_id=None, assignee_name=None, assignee_avatar=None)
     if body.done is not None:
@@ -196,7 +197,7 @@ async def heartbeat(content_id: str, body: Presence, request: Request, current_u
     await db.article_presence.update_one(
         {"content_id": content_id, "user_id": current_user["id"]},
         {"$set": {"content_id": content_id, "user_id": current_user["id"], "name": current_user.get("name"),
-                  "avatar_url": current_user.get("avatar_url"), "editing": body.editing,
+                  "avatar_url": avatar_url_of(current_user), "editing": body.editing,
                   "until": (_now() + PRESENCE_TTL).isoformat()}},
         upsert=True)
     cutoff = _now().isoformat()

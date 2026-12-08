@@ -16,6 +16,9 @@ const colorFor = (seed = '') => {
   return PALETTE[h % PALETTE.length];
 };
 
+// Paths like /api/uploads/avatars/... are served by the backend.
+const abs = (url) => (typeof url === 'string' && url.startsWith('/api/') ? `${API || ''}${url}` : url);
+
 const svgUri = (svg) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 
 /** Neutral placeholder: initials on a soft colour, or a plain silhouette without a name. */
@@ -44,13 +47,13 @@ export const getAvatarUrl = (userOrAvatar) => {
   const name = userOrAvatar.name || userOrAvatar.full_name || userOrAvatar.user_name || userOrAvatar.email || '';
   const seed = userOrAvatar.id || userOrAvatar.user_id || userOrAvatar.email || name;
 
-  if (userOrAvatar.avatar_url && !String(userOrAvatar.avatar_url).includes('koodh-avatar')) return userOrAvatar.avatar_url;
-
+  // The uploaded photo first (stored under `avatar`), then a flat avatar_url.
   const avatar = userOrAvatar.avatar || userOrAvatar;
   if (avatar && typeof avatar === 'object') {
-    if (avatar.s3_url) return avatar.s3_url;
-    if (avatar.url && !String(avatar.url).includes('koodh-avatar')) return avatar.url;
+    if (avatar.s3_url) return abs(avatar.s3_url);
+    if (avatar.url && !String(avatar.url).includes('koodh-avatar')) return abs(avatar.url);
     if (avatar.file_key) return `${API}/api/uploads/avatars/${avatar.file_key}`;
   }
+  if (userOrAvatar.avatar_url && !String(userOrAvatar.avatar_url).includes('koodh-avatar')) return abs(userOrAvatar.avatar_url);
   return defaultAvatar(name.includes('@') ? name.split('@')[0].replace(/[._-]+/g, ' ') : name, seed);
 };

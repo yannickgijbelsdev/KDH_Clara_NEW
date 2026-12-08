@@ -84,7 +84,7 @@ export default function ArticleCollab({ contentId, editing = false }) {
   useEffect(() => { load(); }, [load]);
   useEffect(() => {
     if (!mainSite?.id) return;
-    axios.get(`${API}/main-sites/${mainSite.id}/users`).then(({ data: d }) => setMembers((Array.isArray(d) ? d : []).map((m) => ({ id: m.id || m.user_id, name: m.name, avatar_url: m.avatar_url })).filter((m) => m.id))).catch(() => {});
+    axios.get(`${API}/main-sites/${mainSite.id}/users`).then(({ data: d }) => setMembers((Array.isArray(d) ? d : []).map((m) => ({ id: m.user_id || m.id, name: m.user_name || m.name || m.user_email, avatar_url: m.avatar_url })).filter((m) => m.id))).catch(() => {});
   }, [mainSite?.id]);
 
   // Presence: tell the others we're here, and see who else is.

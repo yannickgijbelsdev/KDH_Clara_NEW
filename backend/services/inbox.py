@@ -15,6 +15,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Iterable, Optional
 
 from database import db
+from services.avatars import avatar_url_of
 
 logger = logging.getLogger(__name__)
 
@@ -168,7 +169,7 @@ async def notify(
             "site_name": (site or {}).get("name"),
             "actor_id": (actor or {}).get("id"),
             "actor_name": (actor or {}).get("name"),
-            "actor_avatar": (actor or {}).get("avatar_url"),
+            "actor_avatar": avatar_url_of(actor),
             "severity": severity if severity in ("info", "success", "warning", "error") else "info",
             "group": group,
             "read": False,

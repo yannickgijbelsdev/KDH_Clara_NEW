@@ -301,7 +301,7 @@ export default function ZeroTierPage() {
   }, [config?.network_id, loadData]);
   useEffect(() => {
     if (!siteId) return;
-    axios.get(`${API}/main-sites/${siteId}/users`).then(({ data }) => setSiteUsers((Array.isArray(data) ? data : []).map((u) => ({ ...u, user_id: u.user_id || u.id })))).catch(() => {});
+    axios.get(`${API}/main-sites/${siteId}/users`).then(({ data }) => setSiteUsers((Array.isArray(data) ? data : []).map((u) => ({ ...u, user_id: u.user_id || u.id, name: u.user_name || u.name, email: u.user_email || u.email })))).catch(() => {});
   }, [siteId]);
 
   const refresh = async () => { setRefreshing(true); await loadData(); setRefreshing(false); };

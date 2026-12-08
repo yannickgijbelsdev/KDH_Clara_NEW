@@ -1593,14 +1593,9 @@ async def get_rundown(
 
 
 def resolve_avatar_url(avatar: dict) -> str:
-    """Resolve avatar URL from avatar object. Returns s3_url, local endpoint, or None."""
-    if not avatar:
-        return None
-    if avatar.get("s3_url"):
-        return avatar["s3_url"]
-    if avatar.get("file_key"):
-        return f"/api/uploads/avatars/{avatar['file_key']}"
-    return None
+    """Resolve avatar URL from avatar object. Returns the uploaded photo or None."""
+    from services.avatars import avatar_url_of
+    return avatar_url_of({"avatar": avatar}) if isinstance(avatar, dict) else None
 
 
 async def _get_user_attribution(user: dict) -> dict:

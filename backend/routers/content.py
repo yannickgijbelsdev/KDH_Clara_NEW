@@ -207,22 +207,7 @@ async def delete_category(
 
 # ============== CONTENT ITEMS ==============
 
-def user_avatar_url(user: dict):
-    """A user's uploaded photo, whichever field it was stored in; None without one."""
-    if not user:
-        return None
-    flat = user.get("avatar_url")
-    if flat and "koodh-avatar" not in str(flat):
-        return flat
-    av = user.get("avatar") or {}
-    if isinstance(av, dict):
-        if av.get("s3_url"):
-            return av["s3_url"]
-        if av.get("url") and "koodh-avatar" not in str(av["url"]):
-            return av["url"]
-        if av.get("file_key"):
-            return f"/api/uploads/avatars/{av['file_key']}"
-    return None
+from services.avatars import avatar_url_of as user_avatar_url  # noqa: E402
 
 
 async def _attach_people(items: list):

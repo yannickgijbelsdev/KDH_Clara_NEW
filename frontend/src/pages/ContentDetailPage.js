@@ -809,7 +809,7 @@ const ContentDetailPage = () => {
             {content.created_by_name && (
               <span className="inline-flex items-center gap-1" title={`Created by ${content.created_by_name}`}>
                 <img
-                  src={getAvatarUrl({ avatar_url: content.created_by_avatar })}
+                  src={getAvatarUrl({ avatar_url: content.created_by_avatar, name: content.created_by_name, id: content.created_by })}
                   alt=""
                   className="w-4 h-4 rounded-full object-cover border border-zinc-200 bg-zinc-100"
                 />
@@ -819,7 +819,7 @@ const ContentDetailPage = () => {
             {content.last_edited_by_name && content.last_edited_by_name !== content.created_by_name && (
               <span className="inline-flex items-center gap-1" title={`Last edited by ${content.last_edited_by_name}`}>
                 <img
-                  src={getAvatarUrl({ avatar_url: content.last_edited_by_avatar })}
+                  src={getAvatarUrl({ avatar_url: content.last_edited_by_avatar, name: content.last_edited_by_name, id: content.last_edited_by })}
                   alt=""
                   className="w-4 h-4 rounded-full object-cover border border-zinc-200 bg-zinc-100"
                 />
@@ -929,7 +929,7 @@ const ContentDetailPage = () => {
                 </span>
                 <span className="pointer-events-none absolute top-full left-1/2 -translate-x-1/2 mt-2 whitespace-nowrap bg-zinc-900 text-white text-xs px-2.5 py-1.5 rounded-lg shadow-lg opacity-0 group-hover:opacity-100 transition-opacity z-10 flex items-center gap-1.5">
                   <img
-                    src={getAvatarUrl({ avatar_url: content.approved_by_avatar })}
+                    src={getAvatarUrl({ avatar_url: content.approved_by_avatar, name: content.approved_by_name, id: content.approved_by })}
                     alt=""
                     className="w-4 h-4 rounded-full object-cover bg-zinc-700"
                   />

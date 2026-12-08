@@ -20,3 +20,11 @@ def test_list_items_get_creator_and_editor_photos(client, db):
     assert items[0]["created_by_avatar"] == "https://s3/a.png"
     assert items[0]["last_edited_by_avatar"] == "https://cdn/e.png"
     assert items[0]["created_by_name"] == "Admin A"
+
+
+def test_shared_resolver_prefers_upload_over_flat_field():
+    from services.avatars import avatar_url_of
+    from routers.shows import resolve_avatar_url
+    u = {"avatar": {"s3_url": "https://s3/new.png"}, "avatar_url": "https://old/legacy.png"}
+    assert avatar_url_of(u) == "https://s3/new.png"
+    assert resolve_avatar_url({"url": "https://x/y.png"}) == "https://x/y.png"
