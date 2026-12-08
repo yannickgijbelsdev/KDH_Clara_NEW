@@ -120,7 +120,7 @@ export default function PublicCallPage() {
       };
 
       // Connect WebSocket
-      const ws = new WebSocket(`${WS_URL}/ws/call/${roomId}?role=caller`);
+      const ws = new WebSocket(`${WS_URL}/api/ws/call/${roomId}?role=caller`);
       wsRef.current = ws;
 
       ws.onmessage = async (event) => {

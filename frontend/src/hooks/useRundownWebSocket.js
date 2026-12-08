@@ -17,7 +17,7 @@ export const useRundownWebSocket = (resourceId, token, onMessage, wsType = 'show
     }
 
     const wsPath = wsType === 'occurrence' ? 'rundown' : 'show';
-    const wsUrl = `${WS_BASE_URL}/ws/${wsPath}/${resourceId}?token=${token}`;
+    const wsUrl = `${WS_BASE_URL}/api/ws/${wsPath}/${resourceId}?token=${token}`;
     
     try {
       const ws = new WebSocket(wsUrl);

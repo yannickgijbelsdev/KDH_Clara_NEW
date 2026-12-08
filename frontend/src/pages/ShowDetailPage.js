@@ -256,7 +256,7 @@ const ShowDetailPage = () => {
   useEffect(() => {
     if (!showId || !token) return;
 
-    const wsUrl = `${WS_BASE_URL}/ws/show/${showId}?token=${token}`;
+    const wsUrl = `${WS_BASE_URL}/api/ws/show/${showId}?token=${token}`;
     let ws = null;
     let pingInterval = null;
     let reconnectTimeout = null;

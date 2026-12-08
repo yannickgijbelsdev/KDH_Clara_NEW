@@ -928,6 +928,7 @@ async def get_rds_live_text():
 from services.auth import authenticate_websocket  # noqa: E402
 
 
+@app.websocket("/api/ws/rundown/{occurrence_id}")  # reachable through a proxy that only forwards /api
 @app.websocket("/ws/rundown/{occurrence_id}")
 async def rundown_websocket(
     websocket: WebSocket,
@@ -979,6 +980,7 @@ async def rundown_websocket(
         await ws_manager.disconnect(websocket, occurrence_id)
 
 
+@app.websocket("/api/ws/show/{show_id}")  # reachable through a proxy that only forwards /api
 @app.websocket("/ws/show/{show_id}")
 async def show_rundown_websocket(
     websocket: WebSocket,
@@ -1035,6 +1037,7 @@ async def show_rundown_websocket(
 
 
 
+@app.websocket("/api/ws/liveblog/{content_id}")  # reachable through a proxy that only forwards /api
 @app.websocket("/ws/liveblog/{content_id}")
 async def liveblog_websocket(websocket: WebSocket, content_id: str):
     """Real-time fan-out for liveblog entries on an article. Editors subscribe
@@ -1071,6 +1074,7 @@ async def liveblog_websocket(websocket: WebSocket, content_id: str):
 
 # ============== NOTIFICATIONS WEBSOCKET ==============
 
+@app.websocket("/api/ws/inbox")  # reachable through a proxy that only forwards /api
 @app.websocket("/ws/inbox")
 async def inbox_websocket(websocket: WebSocket):
     """Live notifications for the signed-in user.
@@ -1128,6 +1132,7 @@ async def inbox_websocket(websocket: WebSocket):
 
 # ============== TEAM CALLS (colleagues on the same site) ==============
 
+@app.websocket("/api/ws/team-calls")  # reachable through a proxy that only forwards /api
 @app.websocket("/ws/team-calls")
 async def team_calls_websocket(websocket: WebSocket):
     """Ringing, joining and the WebRTC handshake for internal calls."""
@@ -1177,6 +1182,7 @@ async def team_calls_websocket(websocket: WebSocket):
 
 # ============== CALL SIGNALING WEBSOCKET ==============
 
+@app.websocket("/api/ws/call/{room_id}")  # reachable through a proxy that only forwards /api
 @app.websocket("/ws/call/{room_id}")
 async def call_signaling_websocket(websocket: WebSocket, room_id: str):
     """WebSocket endpoint for WebRTC call signaling.

@@ -57,7 +57,7 @@ export function InboxProvider({ children }) {
     let ping;
     let attempts = 0;
     const connect = () => {
-      ws = new WebSocket(`${WS_BASE}/ws/inbox?token=${encodeURIComponent(token)}`);
+      ws = new WebSocket(`${WS_BASE}/api/ws/inbox?token=${encodeURIComponent(token)}`);
       ws.onopen = () => {
         attempts = 0;
         setLive(true);

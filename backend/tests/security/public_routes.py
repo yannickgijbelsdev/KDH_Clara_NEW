@@ -147,4 +147,11 @@ PUBLIC_ROUTES = {
     "/ws/rundown/{occurrence_id}",
     "/ws/show/{show_id}",
     "/ws/team-calls",
+    # Same websockets under /api, for proxies that only forward /api to the backend
+    "/api/ws/call/{room_id}",
+    "/api/ws/inbox",
+    "/api/ws/liveblog/{content_id}",
+    "/api/ws/rundown/{occurrence_id}",
+    "/api/ws/show/{show_id}",
+    "/api/ws/team-calls",
 }

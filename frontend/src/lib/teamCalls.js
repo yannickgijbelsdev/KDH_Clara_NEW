@@ -339,7 +339,7 @@ export function TeamCallProvider({ children }) {
       if (data?.ring_seconds) ringSeconds.current = data.ring_seconds;
     }).catch(() => {});
     const connect = () => {
-      const sock = new WebSocket(`${WS_BASE}/ws/team-calls?token=${encodeURIComponent(token)}`);
+      const sock = new WebSocket(`${WS_BASE}/api/ws/team-calls?token=${encodeURIComponent(token)}`);
       ws.current = sock;
       sock.onopen = () => {
         attempts = 0;

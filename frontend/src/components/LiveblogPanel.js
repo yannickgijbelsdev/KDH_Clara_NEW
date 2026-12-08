@@ -106,7 +106,7 @@ const LiveblogPanel = ({ contentId, mainSiteId, token, canEdit, ended = false, e
   // ── WebSocket: real-time fan-out across editors ──────────────────────
   useEffect(() => {
     if (!contentId || !token || !WS_BASE) return;
-    const url = `${WS_BASE}/ws/liveblog/${contentId}?token=${encodeURIComponent(token)}`;
+    const url = `${WS_BASE}/api/ws/liveblog/${contentId}?token=${encodeURIComponent(token)}`;
     let ws;
     let pingTimer;
     let reconnectTimer;

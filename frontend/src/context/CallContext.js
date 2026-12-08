@@ -126,7 +126,7 @@ export function CallProvider({ children }) {
       };
 
       // Connect WebSocket for signaling
-      const ws = new WebSocket(`${WS_URL}/ws/call/${inviteId}?token=${token}&role=host`);
+      const ws = new WebSocket(`${WS_URL}/api/ws/call/${inviteId}?token=${token}&role=host`);
       wsRef.current = ws;
 
       ws.onopen = () => {
@@ -204,7 +204,7 @@ export function CallProvider({ children }) {
         }
       };
 
-      const ws = new WebSocket(`${WS_URL}/ws/call/${roomId}?role=caller`);
+      const ws = new WebSocket(`${WS_URL}/api/ws/call/${roomId}?role=caller`);
       wsRef.current = ws;
 
       ws.onmessage = async (event) => {

@@ -56,7 +56,7 @@ def test_public_routes_with_their_own_token_check_it(path, check):
 
 def test_every_websocket_uses_the_shared_check():
     for path, route in _routes():
-        if path.startswith("/ws/"):
+        if path.startswith(("/ws/", "/api/ws/")):
             assert "authenticate_websocket" in inspect.getsource(route.endpoint), path
 
 
