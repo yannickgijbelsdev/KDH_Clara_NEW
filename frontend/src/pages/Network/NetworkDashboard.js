@@ -1,4 +1,5 @@
 /* eslint-disable */
+import ThemesPanel from '../../components/themes/ThemesPanel';
 import { useState, useEffect } from 'react';
 import LoadingSkeleton from '../../components/shell/LoadingSkeleton';
 import { Link, NavLink } from 'react-router-dom';
@@ -62,6 +63,7 @@ import {
   Server,
   Check,
   LifeBuoy,
+  Sparkles,
 } from 'lucide-react';
 import {
   DropdownMenu,
@@ -433,6 +435,7 @@ export default function NetworkDashboard() {
       icon: LifeBuoy,
       items: [
         { id: 'support-tickets', icon: LifeBuoy, label: 'Support Tickets' },
+        ...(user?.is_support_staff ? [{ id: 'themes', icon: Sparkles, label: 'Seasonal themes' }] : []),
       ]
     },
     {
@@ -916,6 +919,8 @@ export default function NetworkDashboard() {
           )}
 
           {/* ═══════════ SUPPORT TICKETS ═══════════ */}
+          {activeSection === 'themes' && user?.is_support_staff && <ThemesPanel />}
+
           {activeSection === 'support-tickets' && (
             <SupportTicketsPage inline token={token} onClose={() => setActiveSection('sites')} />
           )}

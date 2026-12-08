@@ -3,7 +3,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from database import db
@@ -255,3 +255,46 @@ async def dismiss(announcement_id: str, current_user: dict = Depends(get_current
         {"$set": {"announcement_id": announcement_id, "user_id": current_user["id"], "dismissed": True, "at": _now()}},
         upsert=True)
     return {"ok": True}
+
+
+# ── Seasonal themes (Koodh Support switches them on for every site or some) ──
+
+THEMES = {
+    "christmas": {"name": "Christmas", "description": "Light snowfall, snow at the bottom and Santa's sleigh flying a lap now and then."},
+}
+
+
+class ThemeIn(BaseModel):
+    theme: Optional[str] = None          # None: off
+    site_ids: List[str] = []             # empty: every site
+
+
+@support_staff_router.get("/theme")
+async def get_theme(current_user: dict = Depends(require_staff)):
+    doc = await db.seasonal_themes.find_one({"id": "current"}, {"_id": 0}) or {}
+    return {"themes": [{"id": k, **v} for k, v in THEMES.items()], "current": doc or None}
+
+
+@support_staff_router.put("/theme")
+async def set_theme(body: ThemeIn, current_user: dict = Depends(require_staff)):
+    if body.theme and body.theme not in THEMES:
+        raise HTTPException(status_code=400, detail="Unknown theme")
+    doc = {"id": "current", "theme": body.theme, "site_ids": body.site_ids if body.theme else [],
+           "set_by": current_user["id"], "set_by_name": current_user.get("name"), "set_at": _now()}
+    await db.seasonal_themes.update_one({"id": "current"}, {"$set": doc}, upsert=True)
+    return doc
+
+
+@announcements_router.get("/theme")
+async def theme_for_me(request: Request, current_user: dict = Depends(get_current_user)):
+    """The seasonal theme for the site you're on (or anywhere, when it's on for every site)."""
+    doc = await db.seasonal_themes.find_one({"id": "current"}, {"_id": 0}) or {}
+    theme = doc.get("theme")
+    if not theme:
+        return {"theme": None}
+    sites = doc.get("site_ids") or []
+    if sites:
+        here = request.headers.get("X-Main-Site-ID")
+        if not here or here not in sites:
+            return {"theme": None}
+    return {"theme": theme}

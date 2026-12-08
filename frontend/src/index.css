@@ -680,3 +680,8 @@ h1, h2, h3, h4, h5, h6 {
 .theme-dark .animate-pulse .bg-zinc-100, .theme-dark .animate-pulse .bg-zinc-200 {
   background-image: linear-gradient(90deg, transparent 0%, transparent 38%, rgba(255, 255, 255, 0.05) 50%, transparent 62%, transparent 100%);
 }
+
+/* Seasonal theme: the sleigh's lantern glows softly */
+@keyframes clara-lantern { 0%, 100% { opacity: 0.55; } 50% { opacity: 1; } }
+.clara-lantern { animation: clara-lantern 1.6s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .clara-lantern { animation: none; } }
