@@ -3,14 +3,17 @@ import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { toast } from 'sonner';
-import { ChevronDown, ChevronUp, X } from 'lucide-react';
+import { ChevronDown, ChevronUp, Loader2, X } from 'lucide-react';
+import axios from 'axios';
 import { useAuth } from '../../context/AuthContext';
 import { timeAgo } from '../../lib/inbox';
 import {
-  isFreshLogin, openSupportQueue, setQueueSignedIn, useSince, useSupportQueue,
+  isFreshLogin, openSupportQueue, refreshSupportQueue, setQueueSignedIn, useSince, useSupportQueue,
 } from '../../lib/supportQueue';
 import { KoodhMark } from './SupportQueue';
 import AssigneePicker, { StaffAvatar, staffList } from './AssigneePicker';
+
+const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
 const STATUS = {
   open: 'bg-[#004cb4]/10 text-[#004cb4]',
@@ -119,6 +122,77 @@ function WelcomePopup({ data, staff, onClose }) {
   );
 }
 
+/** Close the tickets on your name in one go, with an optional closing note. */
+function WrapUp({ tickets, onClose }) {
+  const [pick, setPick] = useState(() => Object.fromEntries(tickets.map((t) => [t.id, 'solved'])));
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const chosen = Object.entries(pick).filter(([, v]) => v);
+  const run = async () => {
+    setBusy(true);
+    try {
+      const { data } = await axios.post(`${API}/support-tickets/wrap-up`, {
+        items: chosen.map(([id, status]) => ({ id, status })),
+        message: note.trim() || null,
+      });
+      toast.success(`${data.done.length} ticket${data.done.length === 1 ? '' : 's'} wrapped up`);
+      if (data.skipped?.length) toast.message(`${data.skipped.length} skipped: not on your name anymore`);
+      refreshSupportQueue();
+      onClose();
+    } catch (e) {
+      toast.error(e.response?.data?.detail || 'Could not close the tickets');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const OPTIONS = [['solved', 'Solved'], ['closed', 'Closed'], ['', 'Keep open']];
+  return (
+    <motion.div className="fixed inset-0 z-[185] flex items-center justify-center p-4" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+      <div className="absolute inset-0 bg-black/30 backdrop-blur-[2px]" onClick={onClose} />
+      <motion.div initial={{ y: 16, scale: 0.97 }} animate={{ y: 0, scale: 1 }}
+        className="relative w-full max-w-lg max-h-[88vh] flex flex-col bg-white rounded-[28px] clara-soft shadow-2xl overflow-hidden"
+        role="dialog" aria-modal="true" data-testid="support-wrap-up">
+        <div className="px-7 pt-7 pb-4 flex items-start gap-3">
+          <div className="min-w-0 flex-1">
+            <h2 className="text-lg font-semibold text-zinc-900">Wrap it up</h2>
+            <p className="text-[13px] text-zinc-500">The tickets on your name. Choose how each one ends; the person gets a notification.</p>
+          </div>
+          <button type="button" onClick={onClose} className="w-9 h-9 rounded-full flex items-center justify-center text-zinc-400 hover:bg-zinc-100" aria-label="Close"><X className="w-4 h-4" /></button>
+        </div>
+        <ul className="flex-1 overflow-y-auto px-4 divide-y divide-zinc-100">
+          {tickets.map((t) => (
+            <li key={t.id} className="px-3 py-3">
+              <div className="text-[13.5px] font-medium text-zinc-900 truncate">{t.subject}</div>
+              <div className="text-[11px] text-zinc-400 truncate">{[t.site_name, t.user_name, `${timeAgo(t.updated_at || t.created_at)} ago`].filter(Boolean).join(' · ')}</div>
+              <div className="mt-2 inline-flex p-0.5 rounded-full bg-zinc-100">
+                {OPTIONS.map(([v, label]) => (
+                  <button key={label} type="button" onClick={() => setPick((p) => ({ ...p, [t.id]: v }))}
+                    className={`h-7 px-3 rounded-full text-[12px] font-medium ${pick[t.id] === v ? (v ? 'bg-white text-zinc-900 shadow-sm' : 'bg-white text-zinc-500 shadow-sm') : 'text-zinc-500 hover:text-zinc-800'}`}
+                    data-testid={`wrap-${t.id}-${v || 'keep'}`}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </li>
+          ))}
+        </ul>
+        <div className="px-7 pt-3 pb-6 border-t border-zinc-100">
+          <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} placeholder="Closing note for everyone (optional), e.g. “Fixed — thanks for reporting!”"
+            className="w-full rounded-2xl bg-zinc-50 border border-zinc-200 px-3.5 py-2.5 text-sm text-zinc-900 outline-none focus:ring-2 focus:ring-[#004cb4]/20 resize-none" />
+          <div className="mt-3 flex gap-2">
+            <button type="button" onClick={run} disabled={busy || !chosen.length}
+              className="flex-1 h-11 rounded-full bg-[#004cb4] hover:bg-[#003f96] text-white text-sm font-medium disabled:opacity-50 inline-flex items-center justify-center gap-2" data-testid="wrap-up-confirm">
+              {busy && <Loader2 className="w-4 h-4 animate-spin" />}
+              {chosen.length ? `Close ${chosen.length} ticket${chosen.length === 1 ? '' : 's'}` : 'Nothing to close'}
+            </button>
+            <button type="button" onClick={onClose} className="h-11 px-5 rounded-full text-sm font-medium text-zinc-600 hover:bg-zinc-100">Cancel</button>
+          </div>
+        </div>
+      </motion.div>
+    </motion.div>
+  );
+}
+
 /** The bar on top of every page for Koodh Support, while signed in to the queue. */
 export default function SupportQueueBar() {
   const { user } = useAuth();
@@ -128,6 +202,7 @@ export default function SupportQueueBar() {
   const [welcome, setWelcome] = useState(false);
   const [collapsed, setCollapsed] = useState(() => { try { return localStorage.getItem(COLLAPSE_KEY) === '1'; } catch { return false; } });
   const [list, setList] = useState(false);
+  const [wrapping, setWrapping] = useState(false);
 
   const signedIn = !!(isStaff && data?.is_staff && data.queue?.signed_in);
   const since = useSince(signedIn ? data.queue.signed_in_at : null);
@@ -143,13 +218,14 @@ export default function SupportQueueBar() {
   const onlineColleagues = staff.filter((p) => !p.isMe && p.online && p.signed_in);
   const tickets = data.tickets || [];
   const waiting = data.stats?.waiting || 0;
+  const myTickets = tickets.filter((t) => t.assigned_to === data.me?.id && ['open', 'searching'].includes(t.status));
   const setCollapse = (v) => { setCollapsed(v); setList(false); try { localStorage.setItem(COLLAPSE_KEY, v ? '1' : '0'); } catch { /* ignore */ } };
 
   return createPortal(
     <>
       {signedIn && (
         <div
-          className={`fixed z-[96] top-3 [.clara-dev-on_&]:top-[68px] left-1/2 -translate-x-1/2 ${collapsed ? 'w-auto' : 'w-[calc(100vw-32px)] max-w-xl'}`}
+          className={`fixed z-[96] top-3 [.clara-dev-on_&]:top-[68px] left-1/2 -translate-x-1/2 ${collapsed ? 'w-auto' : 'w-[calc(100vw-32px)] max-w-3xl'}`}
           data-testid="support-queue-bar"
         >
           <div className="rounded-full bg-white clara-soft shadow-[0_18px_50px_rgba(16,24,40,0.16)] pl-2 pr-2 py-2 flex items-center gap-3">
@@ -174,6 +250,16 @@ export default function SupportQueueBar() {
                   {tickets.length} open{waiting ? ` · ${waiting} waiting` : ''}
                   {list ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
                 </button>
+                {myTickets.length > 0 && (
+                  <>
+                    <span className="shrink-0 h-8 px-3 rounded-full bg-[#004cb4]/10 text-[#004cb4] text-xs font-semibold inline-flex items-center" data-testid="support-queue-assigned">
+                      Ticket assigned · {myTickets.length}
+                    </span>
+                    <button type="button" onClick={() => setWrapping(true)} className="shrink-0 h-8 px-3 rounded-full bg-zinc-900 text-white text-xs font-medium hover:bg-zinc-800" data-testid="support-queue-wrap-up">
+                      Wrap it up
+                    </button>
+                  </>
+                )}
                 <div className="min-w-0 flex-1 flex items-center justify-end">
                   {onlineColleagues.length > 0 ? (
                     <div className="flex items-center -space-x-1.5" data-testid="support-queue-bar-colleagues">
@@ -216,6 +302,10 @@ export default function SupportQueueBar() {
           </AnimatePresence>
         </div>
       )}
+
+      <AnimatePresence>
+        {wrapping && <WrapUp tickets={myTickets} onClose={() => setWrapping(false)} />}
+      </AnimatePresence>
 
       <AnimatePresence>
         {welcome && <WelcomePopup data={data} staff={staff} onClose={() => setWelcome(false)} />}

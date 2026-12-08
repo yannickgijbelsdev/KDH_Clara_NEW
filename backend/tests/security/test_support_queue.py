@@ -85,3 +85,24 @@ def test_dev_mode_is_set_per_network_admin(client, tokens, db):
     assert client.put("/api/support-staff/members/editor-a/dev-mode", json={"enabled": True}, headers=h).status_code == 400
     assert client.put("/api/support-staff/members/net-admin/dev-mode", json={"enabled": True},
                       headers=auth(tokens["editor_a"], SITE_A)).status_code == 403
+
+
+def test_taking_a_ticket_puts_it_in_progress_and_wrap_up_closes_mine(client, tokens, db):
+    _staff(db, "net-admin")
+    _staff(db, "admin-a")
+    asyncio.run(db.users.update_one({"id": "admin-a"}, {"$set": {"is_network_admin": True}}))
+    _ticket(db, "t1")
+    _ticket(db, "t2")
+    h = auth(tokens["network_admin"], SITE_A)
+    client.put("/api/support-tickets/t1/assign", json={"user_id": "net-admin"}, headers=h)
+    client.put("/api/support-tickets/t2/assign", json={"user_id": "admin-a"}, headers=h)
+    assert asyncio.run(db.support_tickets.find_one({"id": "t1"}))["status"] == "searching"
+    assert client.get("/api/support-staff/me", headers=h).json()["stats"]["mine"] == 1
+
+    r = client.post("/api/support-tickets/wrap-up", json={"items": [{"id": "t1", "status": "solved"}, {"id": "t2", "status": "closed"}],
+                                                         "message": "Fixed, thanks!"}, headers=h)
+    assert r.json()["done"] == ["t1"] and r.json()["skipped"][0]["id"] == "t2"  # t2 isn't mine
+    t1 = asyncio.run(db.support_tickets.find_one({"id": "t1"}))
+    assert t1["status"] == "solved" and any(m.get("text") == "Fixed, thanks!" for m in t1["messages"])
+    assert client.get("/api/support-staff/me", headers=h).json()["stats"]["mine"] == 0
+    assert client.post("/api/support-tickets/wrap-up", json={"items": []}, headers=auth(tokens["editor_a"], SITE_A)).status_code == 403

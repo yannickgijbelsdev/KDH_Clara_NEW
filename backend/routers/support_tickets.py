@@ -288,7 +288,7 @@ async def assign_ticket(ticket_id: str, body: AssignBody, current_user: dict = D
     """Put a ticket on a Koodh Support colleague's name (or on your own, or on nobody)."""
     if not current_user.get("is_support_staff"):
         raise HTTPException(status_code=403, detail="Koodh Support Staff only")
-    ticket = await db.support_tickets.find_one({"id": ticket_id}, {"_id": 0, "id": 1, "subject": 1, "assigned_to": 1})
+    ticket = await db.support_tickets.find_one({"id": ticket_id}, {"_id": 0, "id": 1, "subject": 1, "assigned_to": 1, "status": 1})
     if not ticket:
         raise HTTPException(status_code=404, detail="Ticket not found")
     target = None
@@ -306,6 +306,9 @@ async def assign_ticket(ticket_id: str, body: AssignBody, current_user: dict = D
         "assigned_by": current_user.get("id"),
         "assigned_at": now if target else None,
     }})
+    # Taking a ticket on puts it in progress.
+    if target and ticket.get("status") == "open":
+        await update_ticket_status(ticket_id, UpdateStatusBody(status="searching"), current_user)
     if target and target["id"] != current_user.get("id") and target["id"] != ticket.get("assigned_to"):
         notify_later([target["id"]], "ticket", f"{current_user.get('name', 'A colleague')} gave you “{ticket['subject']}”", "",
                      link=f"/network?section=support-tickets&ticket={ticket_id}", actor=current_user)
@@ -486,3 +489,35 @@ async def serve_file(storage_path: str, request: Request, auth: Optional[str] = 
     except Exception as e:
         logger.error(f"S3 download failed for {storage_path}: {e}")
         raise HTTPException(status_code=404, detail="File not found")
+
+
+
+class WrapItem(BaseModel):
+    id: str
+    status: str = "solved"  # solved or closed
+
+
+class WrapUpBody(BaseModel):
+    items: List[WrapItem]
+    message: Optional[str] = None  # one closing note sent on every ticket
+
+
+@support_router.post("/wrap-up")
+async def wrap_up(body: WrapUpBody, current_user: dict = Depends(get_current_user)):
+    """Close several of your tickets at once, optionally with a closing note."""
+    if not current_user.get("is_support_staff"):
+        raise HTTPException(status_code=403, detail="Koodh Support Staff only")
+    done, skipped = [], []
+    for item in body.items[:50]:
+        if item.status not in ("solved", "closed"):
+            skipped.append({"id": item.id, "reason": "Unknown status"})
+            continue
+        t = await db.support_tickets.find_one({"id": item.id}, {"_id": 0, "id": 1, "assigned_to": 1, "status": 1})
+        if not t or t.get("assigned_to") != current_user["id"]:
+            skipped.append({"id": item.id, "reason": "Not on your name"})
+            continue
+        if body.message and body.message.strip():
+            await add_message(item.id, AddMessageBody(text=body.message.strip()[:4000]), current_user)
+        await update_ticket_status(item.id, UpdateStatusBody(status=item.status), current_user)
+        done.append(item.id)
+    return {"done": done, "skipped": skipped}
