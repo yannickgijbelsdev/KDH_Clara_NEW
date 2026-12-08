@@ -57,8 +57,19 @@ function apiEvent({ method, url, status, ms, detail, network }) {
     method: (method || 'get').toUpperCase(), url: cleanUrl(url), status: status || 0, ms,
     ...(failed && detail ? { detail: clip(detail, 300) } : {}), ...(network ? { network: true } : {}),
   });
-  if (network || status >= 500) errorListeners.forEach((fn) => fn(ev));
+  if (!(network || status >= 500)) return;
+  // A background poll that hits a 502/503/504 or loses the connection is
+  // usually the server restarting during a deploy. Keep it in the trail, but
+  // only raise it when it keeps happening (3 times within 2 minutes).
+  if (noisy(url) && (network || [502, 503, 504].includes(status))) {
+    const now = Date.now();
+    blips = blips.filter((t) => now - t < 120000).concat(now);
+    if (blips.length < 3) return;
+    blips = [];
+  }
+  errorListeners.forEach((fn) => fn(ev));
 }
+let blips = [];
 
 export function onProblem(fn) {
   errorListeners.add(fn);
