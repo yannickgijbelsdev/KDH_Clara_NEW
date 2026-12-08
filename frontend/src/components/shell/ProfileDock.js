@@ -5,6 +5,7 @@ import { getAvatarUrl } from '../../utils/avatar';
 import { STATUS_OPTIONS, useInbox } from '../../lib/inbox';
 import { playChime, setSound, soundOn } from '../../lib/chime';
 import SupportQueueButton from '../support/SupportQueue';
+import { DevModeButton } from '../dev/DevModeLayer';
 
 /*
  * Profile button that floats in the bottom-right corner. The menu content is
@@ -47,6 +48,7 @@ export default function ProfileDock({ user, badge = 0, children }) {
 
   return (
     <div ref={dockRef} className="fixed bottom-6 right-6 z-[60] clara-dock-in flex flex-col items-center gap-3" data-testid="profile-dock">
+      {user?.is_support_staff && <DevModeButton />}
       {user?.is_support_staff && <SupportQueueButton />}
       <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
         <DropdownMenuTrigger asChild>

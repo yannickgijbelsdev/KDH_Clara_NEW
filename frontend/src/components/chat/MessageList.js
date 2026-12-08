@@ -2,6 +2,7 @@ import { Fragment } from 'react';
 import { Trash2 } from 'lucide-react';
 import { Avatar } from './ChatAvatar';
 import { attachmentUrl, isAutoBody } from './chatShared';
+import ClaraAudio from '../ClaraAudio';
 
 const dayLabel = (iso) => {
   const d = new Date(iso);
@@ -23,7 +24,7 @@ function Attachment({ m, mine }) {
     );
   }
   if (m.attachment_type === 'audio') {
-    return <audio controls src={url} className="mt-1 max-w-[260px] h-10" />;
+    return <ClaraAudio compact src={url} title={m.attachment_name} className="mt-1 w-[260px] max-w-full" />;
   }
   return (
     <a

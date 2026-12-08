@@ -38,6 +38,7 @@ import { Textarea } from '../components/ui/textarea';
 import { uploadLargeVideo, isVideo } from '../utils/videoUpload';
 import { VideoUploadProgress } from './VideoUploadProgress';
 import { confirmAction, promptText } from '../lib/dialogs';
+import { useIsDark, tinyTheme } from '../lib/useIsDark';
 import { sanitizeEmbed } from '../lib/sanitize';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
@@ -410,6 +411,7 @@ const EntryCard = ({ entry, canEdit, onEdit, onDelete, onTogglePublish }) => {
 
 // ── Inline entry editor (used for both new + edit) ─────────────────────
 const EntryEditor = ({ draft, setDraft, onSave, onCancel, contentId, headers, saving }) => {
+  const dark = useIsDark();
   const [uploadingImg, setUploadingImg] = useState(false);
   const [uploadingVid, setUploadingVid] = useState(false);
   const [vidProgress, setVidProgress] = useState(null);
@@ -483,11 +485,15 @@ const EntryEditor = ({ draft, setDraft, onSave, onCancel, contentId, headers, sa
       <Label className="text-xs">Body</Label>
       <div className="mt-1 mb-3 bg-white rounded-md overflow-hidden border border-zinc-200">
         <Editor
+          key={dark ? 'dark' : 'light'}
           tinymceScriptSrc="https://cdn.jsdelivr.net/npm/tinymce@7/tinymce.min.js"
           value={draft.body || ''}
           onEditorChange={(v) => setField('body', v)}
           init={{
             height: 200,
+            skin: tinyTheme(dark).skin,
+            content_css: tinyTheme(dark).content_css,
+            content_style: `body { ${tinyTheme(dark).body} font-family: -apple-system, 'Segoe UI', sans-serif; font-size: 14px; }`,
             menubar: false,
             plugins: 'link lists autolink quickbars',
             toolbar: 'bold italic underline | bullist numlist | link | removeformat',

@@ -9,6 +9,7 @@ import { QrCodeDialog } from './QrCodeDialog';
 import StockPhotoPicker from './stock/StockPhotoPicker';
 import { MediaEditorDialog } from './editor/MediaEditorDialog';
 import { toast } from 'sonner';
+import { useIsDark, tinyTheme } from '../lib/useIsDark';
 
 const QR_ICON = '<svg width="24" height="24" viewBox="0 0 24 24"><path fill="currentColor" d="M3 3h8v8H3V3zm2 2v4h4V5H5zm8-2h8v8h-8V3zm2 2v4h4V5h-4zM3 13h8v8H3v-8zm2 2v4h4v-4H5zm8-2h2v2h-2v-2zm2 2h2v2h-2v-2zm2-2h2v2h-2v-2zm2 2h2v2h-2v-2zm-6 2h2v2h-2v-2zm4 0h2v2h-2v-2zm-2 2h2v2h-2v-2zm4 0h2v2h-2v-2z"/></svg>';
 const STOCK_ICON = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="14" height="14" rx="2.5"/><path d="m3 16 4-4 3 3 2-2 5 5"/><circle cx="8.5" cy="9.5" r="1.3"/><path d="M19.5 2.5v4M17.5 4.5h4"/></svg>';
@@ -49,6 +50,8 @@ const RichTextEditor = ({
   onStockAttribution,
 }) => {
   const editorRef = useRef(null);
+  const dark = useIsDark();
+  const tt = tinyTheme(dark);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [isUploading, setIsUploading] = useState(false);
   const [uploadFileName, setUploadFileName] = useState('');
@@ -330,6 +333,7 @@ const RichTextEditor = ({
         onInsert={handleQrInsert}
       />
       <Editor
+        key={dark ? 'dark' : 'light'}  /* TinyMCE picks its skin at start; remount when the theme changes */
         id={id}
         tinymceScriptSrc="/tinymce/tinymce.min.js"
         onInit={(evt, editor) => editorRef.current = editor}
@@ -395,26 +399,24 @@ const RichTextEditor = ({
             body { 
               font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
               font-size: 14px;
-              color: #18181b;
-              background-color: #ffffff;
+              ${tt.body}
               padding: 12px;
               line-height: 1.6;
             }
             p { margin: 0 0 1em 0; }
-            a { color: #2563eb; text-decoration: underline; cursor: pointer; }
-            a:hover { color: #3b82f6; }
-            h1, h2, h3, h4, h5, h6 { color: #09090b; margin-top: 1.5em; margin-bottom: 0.5em; }
-            pre { background-color: #f4f4f5; padding: 1em; border-radius: 6px; overflow-x: auto; }
-            code { background-color: #f4f4f5; padding: 0.2em 0.4em; border-radius: 3px; font-size: 0.9em; }
-            blockquote { border-left: 3px solid #2563eb; margin-left: 0; padding-left: 1em; color: #71717a; }
+            a { color: ${tt.link}; text-decoration: underline; cursor: pointer; }
+            h1, h2, h3, h4, h5, h6 { color: ${tt.heading}; margin-top: 1.5em; margin-bottom: 0.5em; }
+            pre { background-color: ${tt.code}; padding: 1em; border-radius: 6px; overflow-x: auto; }
+            code { background-color: ${tt.code}; padding: 0.2em 0.4em; border-radius: 3px; font-size: 0.9em; }
+            blockquote { border-left: 3px solid #7380b6; margin-left: 0; padding-left: 1em; color: ${tt.muted}; }
             table { border-collapse: collapse; width: 100%; }
-            table td, table th { border: 1px solid #e4e4e7; padding: 8px; }
-            table th { background-color: #f4f4f5; }
+            table td, table th { border: 1px solid ${tt.line}; padding: 8px; }
+            table th { background-color: ${tt.code}; }
             img { max-width: 100%; height: auto; border-radius: 4px; }
-            hr { border: none; border-top: 1px solid #e4e4e7; margin: 1.5em 0; }
+            hr { border: none; border-top: 1px solid ${tt.line}; margin: 1.5em 0; }
           `,
-          skin: 'oxide',
-          content_css: 'default',
+          skin: tt.skin,
+          content_css: tt.content_css,
           branding: false,
           promotion: false,
           resize: true,

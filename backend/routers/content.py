@@ -1919,15 +1919,22 @@ async def get_publish_status(
     return publish_record
 
 
+def require_support_staff(current_user: dict = Depends(get_current_user)):
+    """Koodh Support Staff only (users with is_support_staff)."""
+    if not current_user.get("is_support_staff"):
+        raise HTTPException(status_code=403, detail="Only Koodh Support can do this")
+    return current_user
+
+
 @content_router.post("/unpublish-all-news")
 async def unpublish_all_news_articles(
     request: Request,
-    current_user: dict = Depends(require_admin),
+    current_user: dict = Depends(require_support_staff),
     include_wordpress: bool = False,
     soft_delete: bool = False,
     scope: str = "published",
 ):
-    """Admin-only kill switch — unpublishes EVERY content item served by the
+    """Koodh Support only kill switch — unpublishes EVERY content item served by the
     Clara News API for the active main site.
 
     Modes (all scoped by X-Main-Site-ID):

@@ -67,6 +67,7 @@ import { cn } from '../lib/utils';
 import { usePermissions } from '../context/PermissionsContext';
 import { confirmAction, promptText } from '../lib/dialogs';
 import { PageHeader, HeaderButton, PageTabs } from '../components/shell/PageHeader';
+import ClaraAudio from '../components/ClaraAudio';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -1044,11 +1045,7 @@ const MediaLibraryPage = () => {
                   {/* Audio Player */}
                   {asset.kind === 'audio' && (
                     <div className="mt-3" onClick={(e) => e.stopPropagation()}>
-                      <audio
-                        controls
-                        className="w-full h-8"
-                        src={getFileUrl(asset)}
-                      />
+                      <ClaraAudio compact src={getFileUrl(asset)} title={asset.title} className="w-full" />
                     </div>
                   )}
 
@@ -1487,12 +1484,12 @@ const MediaLibraryPage = () => {
                       <p className="text-sm text-zinc-400">{previewAsset.original_filename}</p>
                       <p className="text-xs text-zinc-500 mt-1">{formatFileSize(previewAsset.size)}</p>
                     </div>
-                    <audio
+                    <ClaraAudio
                       ref={audioPreviewRef}
-                      controls
                       autoPlay
                       className="w-full max-w-md"
                       src={getFileUrl(previewAsset)}
+                      title={previewAsset.title}
                     />
                   </div>
                 </div>

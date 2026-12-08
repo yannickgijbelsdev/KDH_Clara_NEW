@@ -482,8 +482,8 @@ const ContentLibraryPage = () => {
         onTab={(id) => id === 'calendar' && navigate(buildPath('/content/calendar'))}
         actions={(
           <>
-            {isAdmin && (
-              <HeaderButton icon={Trash2} onClick={unpublishAllNews} data-testid="unpublish-all-news-btn" title="Admin only: unpublish every News API article on this site">Unpublish all news</HeaderButton>
+            {user?.is_support_staff && (
+              <HeaderButton icon={Trash2} onClick={unpublishAllNews} data-testid="unpublish-all-news-btn" title="Koodh Support only: unpublish every News API article on this site">Unpublish all news</HeaderButton>
             )}
             {isEditor && <HeaderButton primary icon={Plus} onClick={() => setIsCreateOpen(true)} data-testid="create-content-btn">New article</HeaderButton>}
           </>

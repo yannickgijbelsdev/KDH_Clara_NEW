@@ -158,14 +158,37 @@ async def _new_code() -> str:
     raise HTTPException(status_code=500, detail="Could not allocate a QR code")
 
 
-def _scope(current_user: dict) -> dict:
-    # Users without a team (e.g. platform admins) only see their own QR codes.
+_backfilled = False
+
+
+async def _backfill_main_site_ids():
+    """Older QR codes have no main_site_id: take it from their article, once."""
+    global _backfilled
+    if _backfilled:
+        return
+    _backfilled = True
+    async for qr in db.qr_codes.find({"main_site_id": {"$in": [None, ""]}, "content_id": {"$nin": [None, ""]}},
+                                     {"_id": 0, "id": 1, "content_id": 1}):
+        item = await db.content_items.find_one({"id": qr["content_id"]}, {"_id": 0, "main_site_id": 1})
+        if item and item.get("main_site_id"):
+            await db.qr_codes.update_one({"id": qr["id"]}, {"$set": {"main_site_id": item["main_site_id"]}})
+
+
+async def _scope(request: Request, current_user: dict) -> dict:
+    """QR codes and their scans belong to one site. Inside a site (X-Main-Site-ID,
+    which the site-access middleware has checked) only that site's codes are
+    visible, so one customer never sees another's tracking links.
+    Outside a site: the team's codes, or your own when you have no team."""
+    await _backfill_main_site_ids()
+    main_site_id = await get_main_site_id_from_header(request)
+    if main_site_id:
+        return {"main_site_id": main_site_id}
     team_id = current_user.get("team_id")
     return {"team_id": team_id} if team_id else {"team_id": None, "created_by": current_user.get("id")}
 
 
-async def _owned_qr(qr_id: str, current_user: dict) -> dict:
-    qr = await db.qr_codes.find_one({"id": qr_id, **_scope(current_user)}, {"_id": 0})
+async def _owned_qr(qr_id: str, request: Request, current_user: dict) -> dict:
+    qr = await db.qr_codes.find_one({"id": qr_id, **await _scope(request, current_user)}, {"_id": 0})
     if not qr:
         raise HTTPException(status_code=404, detail="QR code not found")
     return qr
@@ -189,7 +212,7 @@ async def create_qr_code(body: QrCreate, request: Request, current_user: dict = 
 @qr_router.get("/qr-codes")
 async def list_qr_codes(request: Request, content_id: Optional[str] = None,
                         current_user: dict = Depends(require_editor_or_admin)):
-    query = _scope(current_user)
+    query = await _scope(request, current_user)
     if content_id:
         query["content_id"] = content_id
     items = await db.qr_codes.find(query, {"_id": 0}).sort("created_at", -1).to_list(500)
@@ -201,7 +224,7 @@ async def list_qr_codes(request: Request, content_id: Optional[str] = None,
 async def get_qr_by_code(code: str, request: Request, current_user: dict = Depends(require_editor_or_admin)):
     """Look up an existing (e.g. already printed) tracking link by its code or full /api/q/ URL."""
     code = unquote(code).strip().rstrip("/").split("/")[-1].split("?")[0]
-    qr = await db.qr_codes.find_one({"code": code, **_scope(current_user)}, {"_id": 0, "id": 1})
+    qr = await db.qr_codes.find_one({"code": code, **await _scope(request, current_user)}, {"_id": 0, "id": 1})
     if not qr:
         raise HTTPException(status_code=404, detail="No tracking link found with that code")
     return await get_qr_code(qr["id"], request, current_user)
@@ -209,7 +232,7 @@ async def get_qr_by_code(code: str, request: Request, current_user: dict = Depen
 
 @qr_router.get("/qr-codes/{qr_id}")
 async def get_qr_code(qr_id: str, request: Request, current_user: dict = Depends(require_editor_or_admin)):
-    qr = await _owned_qr(qr_id, current_user)
+    qr = await _owned_qr(qr_id, request, current_user)
     is_article = qr.get("destination_type") == "article"
     article_url = await resolve_article_url(qr.get("target_content_id") or "", qr.get("target_wp_site_id")) if is_article else None
     live = (article_url or qr.get("fallback_url")) if is_article else qr.get("target_url")
@@ -282,7 +305,7 @@ async def set_article_url_template(body: ArticleUrlTemplate, current_user: dict 
 @qr_router.patch("/qr-codes/{qr_id}")
 async def update_qr_code(qr_id: str, body: QrUpdate, request: Request,
                          current_user: dict = Depends(require_editor_or_admin)):
-    qr = await _owned_qr(qr_id, current_user)
+    qr = await _owned_qr(qr_id, request, current_user)
     patch = {"updated_at": _now().isoformat()}
     if any(v is not None for v in (body.target_url, body.destination_type, body.target_content_id,
                                    body.target_wp_site_id, body.fallback_url)):
@@ -297,7 +320,7 @@ async def update_qr_code(qr_id: str, body: QrUpdate, request: Request,
 
 @qr_router.post("/qr-codes/{qr_id}/rotate-token")
 async def rotate_qr_token(qr_id: str, request: Request, current_user: dict = Depends(require_editor_or_admin)):
-    qr = await _owned_qr(qr_id, current_user)
+    qr = await _owned_qr(qr_id, request, current_user)
     token = secrets.token_urlsafe(24)
     await db.qr_codes.update_one({"id": qr_id}, {"$set": {"api_token": token, "updated_at": _now().isoformat()}})
     return _public_qr(_public_base_url(request), {**qr, "api_token": token})

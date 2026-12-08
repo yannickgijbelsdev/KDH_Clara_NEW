@@ -6,6 +6,7 @@ import { MainSiteProvider, useMainSite } from './context/MainSiteContext';
 import { Toaster } from './components/ui/sonner';
 import ClaraScanWidget from './components/ClaraScanWidget';
 import ClaraIntro from './components/shell/ClaraIntro';
+import DevModeLayer from './components/dev/DevModeLayer';
 import ThemeSync from './components/shell/ThemeSync';
 import DialogHost from './components/shell/DialogHost';
 import { ImpersonationBar } from './components/shell/Impersonation';
@@ -361,6 +362,7 @@ function App() {
               <InboxLayer />
               <FocusSetup />
               <SupportLayer />
+              <DevModeLayer />
               <Announcements />
               <TeamCallLayer />
             </TeamCallProvider>
