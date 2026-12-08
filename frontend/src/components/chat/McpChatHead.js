@@ -81,7 +81,8 @@ function AppLogo({ client, size = 48 }) {
   const Icon = t.Icon;
   if (src && !failed) {
     return (
-      <span className="rounded-full bg-white flex items-center justify-center overflow-hidden" style={{ width: size, height: size }}>
+      // Always a white disc (also in dark mode), so dark logos stay visible.
+      <span className="rounded-full flex items-center justify-center overflow-hidden" style={{ width: size, height: size, backgroundColor: '#fff' }}>
         <img src={src} alt="" onError={() => setFailed(true)} className="w-[62%] h-[62%] object-contain" />
       </span>
     );
