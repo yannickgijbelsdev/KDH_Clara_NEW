@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Check, Volume2, VolumeX } from 'lucide-react';
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuSeparator } from '../ui/dropdown-menu';
 import { getAvatarUrl } from '../../utils/avatar';
@@ -15,6 +15,19 @@ export default function ProfileDock({ user, badge = 0, children }) {
   const { status, setStatus, focus, setFocusSetupOpen } = useInbox();
   const [sound, setSoundState] = useState(soundOn);
   const [menuOpen, setMenuOpen] = useState(false);
+  // Publish where the dock's top edge is, so the chat heads stack above it
+  // (the dock grows when the Koodh Support button is shown).
+  const dockRef = useRef(null);
+  useEffect(() => {
+    const el = dockRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return undefined;
+    const root = document.documentElement;
+    const set = () => root.style.setProperty('--clara-dock-top', `${24 + el.offsetHeight}px`);
+    set();
+    const ro = new ResizeObserver(set);
+    ro.observe(el);
+    return () => { ro.disconnect(); root.style.removeProperty('--clara-dock-top'); };
+  }, []);
   const current = STATUS_OPTIONS.find((s) => s.id === status) || STATUS_OPTIONS[0];
   const avatar = getAvatarUrl(user);
   const initials = (user?.name || '?')
@@ -33,7 +46,7 @@ export default function ProfileDock({ user, badge = 0, children }) {
   };
 
   return (
-    <div className="fixed bottom-6 right-6 z-[60] clara-dock-in flex flex-col items-center gap-3" data-testid="profile-dock">
+    <div ref={dockRef} className="fixed bottom-6 right-6 z-[60] clara-dock-in flex flex-col items-center gap-3" data-testid="profile-dock">
       {user?.is_support_staff && <SupportQueueButton />}
       <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
         <DropdownMenuTrigger asChild>

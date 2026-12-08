@@ -110,7 +110,7 @@ export default function ChatHeads({ mainSiteSlug, hidden = false }) {
 
   return (
     <>
-      <div className="fixed z-[74] right-[30px] bottom-[96px] flex flex-col-reverse items-center gap-3" data-testid="chat-heads">
+      <div className="fixed z-[74] right-[30px] flex flex-col-reverse items-center gap-3" style={{ bottom: 'calc(var(--clara-dock-top, 80px) + 16px)' }} data-testid="chat-heads">
         <AnimatePresence initial={false}>
           {heads.map((t) => {
             const unread = t.id === openId ? 0 : t.unread_count || 0;

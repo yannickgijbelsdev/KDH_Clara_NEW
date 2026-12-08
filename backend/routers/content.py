@@ -207,6 +207,41 @@ async def delete_category(
 
 # ============== CONTENT ITEMS ==============
 
+def user_avatar_url(user: dict):
+    """A user's uploaded photo, whichever field it was stored in; None without one."""
+    if not user:
+        return None
+    flat = user.get("avatar_url")
+    if flat and "koodh-avatar" not in str(flat):
+        return flat
+    av = user.get("avatar") or {}
+    if isinstance(av, dict):
+        if av.get("s3_url"):
+            return av["s3_url"]
+        if av.get("url") and "koodh-avatar" not in str(av["url"]):
+            return av["url"]
+        if av.get("file_key"):
+            return f"/api/uploads/avatars/{av['file_key']}"
+    return None
+
+
+async def _attach_people(items: list):
+    """Creator and last editor name + photo for a list of items, in one query."""
+    ids = {i.get(k) for i in items for k in ("created_by", "last_edited_by") if i.get(k)}
+    if not ids:
+        return
+    people = {u["id"]: u async for u in db.users.find(
+        {"id": {"$in": list(ids)}}, {"_id": 0, "id": 1, "name": 1, "avatar": 1, "avatar_url": 1})}
+    for item in items:
+        creator = people.get(item.get("created_by"))
+        if creator:
+            item["created_by_name"] = creator.get("name") or item.get("created_by_name") or "Unknown"
+            item["created_by_avatar"] = user_avatar_url(creator)
+        editor = people.get(item.get("last_edited_by"))
+        if editor:
+            item["last_edited_by_name"] = editor.get("name") or item.get("last_edited_by_name") or "Unknown"
+            item["last_edited_by_avatar"] = user_avatar_url(editor)
+
 async def enrich_content_item(item: dict) -> dict:
     """Add category and creator info to content item."""
     # Add category info
@@ -217,19 +252,17 @@ async def enrich_content_item(item: dict) -> dict:
     
     # Add creator name + avatar
     if item.get("created_by"):
-        creator = await db.users.find_one({"id": item["created_by"]}, {"_id": 0, "name": 1, "avatar": 1})
+        creator = await db.users.find_one({"id": item["created_by"]}, {"_id": 0, "name": 1, "avatar": 1, "avatar_url": 1})
         if creator:
             item["created_by_name"] = creator.get("name", "Unknown")
-            avatar = creator.get("avatar") or {}
-            item["created_by_avatar"] = avatar.get("s3_url") or (f"/api/uploads/avatars/{avatar['file_key']}" if avatar.get("file_key") else None)
+            item["created_by_avatar"] = user_avatar_url(creator)
 
     # Add last editor avatar
     if item.get("last_edited_by"):
-        editor = await db.users.find_one({"id": item["last_edited_by"]}, {"_id": 0, "name": 1, "avatar": 1})
+        editor = await db.users.find_one({"id": item["last_edited_by"]}, {"_id": 0, "name": 1, "avatar": 1, "avatar_url": 1})
         if editor:
             item["last_edited_by_name"] = editor.get("name") or item.get("last_edited_by_name") or "Unknown"
-            avatar = editor.get("avatar") or {}
-            item["last_edited_by_avatar"] = avatar.get("s3_url") or (f"/api/uploads/avatars/{avatar['file_key']}" if avatar.get("file_key") else None)
+            item["last_edited_by_avatar"] = user_avatar_url(editor)
 
     return item
 
@@ -330,7 +363,8 @@ async def get_content_items(
             # Content Library can render a warning icon next to them.
             item["missing_image_attributions"] = _content_has_missing_image_attribution(item)
             item["liveblog_entry_count"] = lb_counts.get(item["id"], 0)
-        
+        await _attach_people(items)
+
         return items
         
     except Exception:

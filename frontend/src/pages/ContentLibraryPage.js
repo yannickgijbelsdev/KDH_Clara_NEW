@@ -30,6 +30,9 @@ import {
 } from '../components/ui/dropdown-menu';
 import CreateContentDialog from '../components/CreateContentDialog';
 import { defaultAvatar } from '../utils/avatar';
+
+// Photos stored as /api/uploads/... live on the backend.
+const photo = (u) => (u && u.startsWith('/') ? `${process.env.REACT_APP_BACKEND_URL || ''}${u}` : u);
 import ShareToSocialDialog from '../components/social/ShareToSocialDialog';
 import StockPhotoPicker from '../components/stock/StockPhotoPicker';
 import { confirmAction, promptText } from '../lib/dialogs';
@@ -904,7 +907,7 @@ const ContentLibraryPage = () => {
                           title={`Created by ${item.created_by_name || 'Unknown'} on ${format(parseISO(item.created_at), 'MMM d, yyyy — HH:mm')}`}
                         >
                           <img
-                            src={item.created_by_avatar || defaultAvatar(item.created_by_name, item.created_by)}
+                            src={photo(item.created_by_avatar) || defaultAvatar(item.created_by_name, item.created_by)}
                             alt={item.created_by_name || 'Unknown'}
                             className="w-4 h-4 rounded-full object-cover border border-zinc-200"
                           />
@@ -913,11 +916,13 @@ const ContentLibraryPage = () => {
 
                         <span
                           className="flex items-center gap-1.5"
-                          title={`Last updated by ${item.updated_by_name || item.created_by_name || 'Unknown'} on ${format(parseISO(item.updated_at), 'MMM d, yyyy — HH:mm')}`}
+                          title={`Last updated by ${item.last_edited_by_name || item.created_by_name || 'Unknown'} on ${format(parseISO(item.updated_at), 'MMM d, yyyy — HH:mm')}`}
                         >
                           <img
-                            src={item.updated_by_avatar || (item.updated_by_name ? defaultAvatar(item.updated_by_name, item.updated_by) : item.created_by_avatar || defaultAvatar(item.created_by_name, item.created_by))}
-                            alt={item.updated_by_name || item.created_by_name || 'Unknown'}
+                            src={item.last_edited_by
+                              ? (photo(item.last_edited_by_avatar) || defaultAvatar(item.last_edited_by_name, item.last_edited_by))
+                              : (photo(item.created_by_avatar) || defaultAvatar(item.created_by_name, item.created_by))}
+                            alt={item.last_edited_by_name || item.created_by_name || 'Unknown'}
                             className="w-4 h-4 rounded-full object-cover border border-zinc-200"
                           />
                           Updated {format(parseISO(item.updated_at), 'MMM d, yyyy')}
