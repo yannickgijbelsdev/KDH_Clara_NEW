@@ -15,6 +15,9 @@ const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
  * calmer with "reduce motion", and it never catches clicks.
  */
 
+// Silhouettes only: a dark shadow on the light theme, a light one on the dark theme.
+const tone = (dark, a) => (dark ? `rgba(226, 232, 240, ${a})` : `rgba(15, 23, 42, ${a})`);
+
 const reducedMotion = () => typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
 // Shared between the sleigh and the snow canvas: the glittering trail.
@@ -47,8 +50,7 @@ function Snow({ dark, calm }) {
       drift: Math.random() * Math.PI * 2,
       sway: 0.3 + Math.random() * 0.8,
     }));
-    const color = dark ? 'rgba(255,255,255,0.8)' : 'rgba(132,146,196,0.55)';
-    const core = dark ? 'rgba(255,255,255,0.95)' : 'rgba(255,255,255,0.95)';
+    const color = tone(dark, dark ? 0.32 : 0.16);
     let last = performance.now();
     const tick = (now) => {
       const dt = Math.min(50, now - last) / 16.7;
@@ -65,12 +67,6 @@ function Snow({ dark, calm }) {
         ctx.fillStyle = color;
         ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
         ctx.fill();
-        if (f.r > 2) {
-          ctx.beginPath();
-          ctx.fillStyle = core;
-          ctx.arc(f.x, f.y, f.r * 0.45, 0, Math.PI * 2);
-          ctx.fill();
-        }
       }
       // Glitter behind the sleigh
       for (let i = trail.length - 1; i >= 0; i--) {
@@ -79,7 +75,7 @@ function Snow({ dark, calm }) {
         p.y += 0.25 * dt;
         if (p.life <= 0) { trail.splice(i, 1); continue; }
         ctx.beginPath();
-        ctx.fillStyle = `rgba(253, 214, 120, ${p.life * 0.9})`;
+        ctx.fillStyle = tone(dark, p.life * (dark ? 0.35 : 0.2));
         ctx.arc(p.x, p.y, 1.4 + p.life * 1.4, 0, Math.PI * 2);
         ctx.fill();
       }
@@ -99,63 +95,55 @@ function Snow({ dark, calm }) {
 }
 
 function Snowdrift({ dark }) {
-  const fill = dark ? '#e8edf7' : '#ffffff';
   return (
-    <svg className="fixed left-0 right-0 bottom-0 w-full h-7" viewBox="0 0 1200 40" preserveAspectRatio="none" aria-hidden="true"
-      style={{ filter: dark ? 'drop-shadow(0 -2px 6px rgba(255,255,255,0.12))' : 'drop-shadow(0 -2px 6px rgba(100,116,139,0.18))', opacity: dark ? 0.85 : 1 }}>
-      <path fill={fill} d="M0 40 V22 C60 12 120 28 190 20 S320 8 400 18 S540 30 620 19 S760 6 850 17 S990 29 1070 18 S1170 10 1200 16 V40 Z" />
+    <svg className="fixed left-0 right-0 bottom-0 w-full h-7" viewBox="0 0 1200 40" preserveAspectRatio="none" aria-hidden="true">
+      <path fill={tone(dark, dark ? 0.14 : 0.07)} d="M0 40 V22 C60 12 120 28 190 20 S320 8 400 18 S540 30 620 19 S760 6 850 17 S990 29 1070 18 S1170 10 1200 16 V40 Z" />
     </svg>
   );
 }
 
-/** An original drawing: Santa in his sleigh pulled by four reindeer, with a glowing lantern up front. */
-function SleighArt() {
+/** An original drawing, as a silhouette: Santa in his sleigh pulled by four reindeer, a lantern glowing up front. */
+function SleighArt({ dark }) {
   const deer = (x) => (
-    <g transform={`translate(${x} 0)`} fill="#7c4a2d">
+    <g transform={`translate(${x} 0)`} fill="currentColor">
       <ellipse cx="18" cy="30" rx="13" ry="6.5" />
-      <path d="M8 33 l-5 9 M13 34 l-2 9 M24 34 l3 9 M28 33 l6 8" stroke="#5b3520" strokeWidth="2.2" strokeLinecap="round" />
+      <path d="M8 33 l-5 9 M13 34 l-2 9 M24 34 l3 9 M28 33 l6 8" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
       <path d="M29 27 q5 -9 9 -10 l4 1 q-1 4 -5 5 q-3 2 -6 6 z" />
-      <path d="M38 17 l-2 -7 m2 7 l3 -6 m-5 0 l-3 -3 m6 2 l3 -3" stroke="#a0754f" strokeWidth="1.6" strokeLinecap="round" fill="none" />
-      <circle cx="41.5" cy="19.5" r="0.9" fill="#1f1209" />
+      <path d="M38 17 l-2 -7 m2 7 l3 -6 m-5 0 l-3 -3 m6 2 l3 -3" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" fill="none" />
+      <circle cx="41.5" cy="19.5" r="0.9" fill="currentColor" />
     </g>
   );
   return (
-    <svg width="300" height="70" viewBox="0 0 300 70" aria-hidden="true">
+    <svg width="300" height="70" viewBox="0 0 300 70" aria-hidden="true" style={{ color: dark ? '#e2e8f0' : '#0f172a', opacity: dark ? 0.28 : 0.16 }}>
       {/* reins */}
-      <path d="M86 40 C120 34 160 34 200 32 S250 30 270 28" stroke="#c9a227" strokeWidth="1.2" fill="none" opacity="0.9" />
+      <path d="M86 40 C120 34 160 34 200 32 S250 30 270 28" stroke="currentColor" strokeWidth="1.2" fill="none" opacity="0.9" />
       {deer(205)}
       {deer(160)}
       {deer(115)}
       {/* sleigh */}
-      <path d="M8 34 h62 q10 0 14 -10 l4 0 q-2 22 -22 24 h-52 q-8 0 -8 -7 z" fill="#c2272d" />
-      <path d="M4 52 h70 q10 0 14 -6" stroke="#d4af37" strokeWidth="2.4" fill="none" strokeLinecap="round" />
-      <path d="M14 48 v4 M58 48 v4" stroke="#d4af37" strokeWidth="2" />
+      <path d="M8 34 h62 q10 0 14 -10 l4 0 q-2 22 -22 24 h-52 q-8 0 -8 -7 z" fill="currentColor" />
+      <path d="M4 52 h70 q10 0 14 -6" stroke="currentColor" strokeWidth="2.4" fill="none" strokeLinecap="round" />
+      <path d="M14 48 v4 M58 48 v4" stroke="currentColor" strokeWidth="2" />
       {/* gift sack */}
-      <path d="M10 34 q-4 -14 8 -18 q12 2 10 18 z" fill="#8b5e34" />
+      <path d="M10 34 q-4 -14 8 -18 q12 2 10 18 z" fill="currentColor" />
       {/* Santa */}
-      <circle cx="46" cy="16" r="6.5" fill="#f1c9a5" />
-      <path d="M38 14 q8 -12 17 -3 l5 -3 q-3 6 -7 6 z" fill="#d62f35" />
-      <circle cx="60" cy="8" r="2.2" fill="#fff" />
-      <path d="M40 18 q6 10 12 0 q0 8 -6 9 q-6 -1 -6 -9 z" fill="#fff" />
-      <path d="M34 34 q0 -13 12 -13 q12 0 12 13 z" fill="#d62f35" />
-      <path d="M34 30 h24" stroke="#fff" strokeWidth="2.4" />
+      <circle cx="46" cy="16" r="6.5" fill="currentColor" />
+      <path d="M38 14 q8 -12 17 -3 l5 -3 q-3 6 -7 6 z" fill="currentColor" />
+      <circle cx="60" cy="8" r="2.2" fill="currentColor" />
+      <path d="M40 18 q6 10 12 0 q0 8 -6 9 q-6 -1 -6 -9 z" fill="currentColor" />
+      <path d="M34 34 q0 -13 12 -13 q12 0 12 13 z" fill="currentColor" />
+      <path d="M34 30 h24" stroke="currentColor" strokeWidth="2.4" />
       {/* lantern on the front of the sleigh */}
       <g className="clara-lantern">
-        <circle cx="90" cy="20" r="12" fill="url(#lanternGlow)" />
-        <rect x="87" y="17" width="6" height="8" rx="1.5" fill="#fbbf24" stroke="#92400e" strokeWidth="0.8" />
+        <circle cx="90" cy="20" r="10" fill="currentColor" opacity="0.5" />
+        <rect x="87" y="17" width="6" height="8" rx="1.5" fill="currentColor" stroke="currentColor" strokeWidth="0.8" />
       </g>
-      <defs>
-        <radialGradient id="lanternGlow">
-          <stop offset="0%" stopColor="#fde68a" stopOpacity="0.95" />
-          <stop offset="100%" stopColor="#fde68a" stopOpacity="0" />
-        </radialGradient>
-      </defs>
     </svg>
   );
 }
 
 /** Takes off bottom-left, climbs, flies an oval lap, then leaves top-right. */
-function Sleigh({ onDone }) {
+function Sleigh({ onDone, dark }) {
   const ref = useRef(null);
   useEffect(() => {
     const el = ref.current;
@@ -208,7 +196,7 @@ function Sleigh({ onDone }) {
   }, [onDone]);
   return (
     <div ref={ref} className="fixed left-0 top-0 origin-top-left will-change-transform" style={{ transform: 'translate(-400px, -400px)' }}>
-      <SleighArt />
+      <SleighArt dark={dark} />
     </div>
   );
 }
@@ -246,7 +234,7 @@ export default function SeasonalTheme() {
     <div className="fixed inset-0 pointer-events-none z-[5]" data-testid="seasonal-theme-christmas">
       <Snow dark={dark} calm={calm} />
       <Snowdrift dark={dark} />
-      {flying && <Sleigh onDone={() => setFlying(false)} />}
+      {flying && <Sleigh dark={dark} onDone={() => setFlying(false)} />}
     </div>,
     document.body,
   );
