@@ -4,7 +4,7 @@ import axios from 'axios';
 import { toast } from 'sonner';
 import { Loader2 } from 'lucide-react';
 import { Switch } from '../ui/switch';
-import MicrosoftMailCard from './MicrosoftMailCard';
+import { Link } from 'react-router-dom';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -85,14 +85,19 @@ export default function EmailNotifications({ className = 'bg-white rounded-[28px
         <div>
           <h2 className="text-base font-semibold text-zinc-900">Email notifications</h2>
           <p className="text-sm text-zinc-500 mt-0.5">
-            {data.customised ? 'Your own choice.' : 'Following the defaults of your site until you change something.'}
+            Just for your account: which emails Clara sends you. {data.customised ? 'You changed these yourself.' : 'Following the defaults of your site until you change something.'}
           </p>
         </div>
         {saving && <Loader2 className="w-4 h-4 animate-spin text-zinc-400 mt-1" />}
       </div>
 
       {canSetupDelivery ? (
-        <div className="mt-4"><MicrosoftMailCard onChange={load} /></div>
+        // How Clara sends mail (Microsoft 365 / SMTP) is one setting for everybody, so it lives with the network settings.
+        <p className="mt-3 text-xs text-zinc-500">
+          {data.mail_ready ? 'Clara sends email for everyone.' : 'Email isn\'t set up for Clara yet.'}{' '}
+          The sending mailbox (Microsoft 365 or SMTP) is set up for all accounts under{' '}
+          <Link to="/network?section=notifications" className="text-[#5f6ca3] hover:underline">Network → Notifications</Link>.
+        </p>
       ) : !data.mail_ready && (
         <p className="mt-3 text-xs rounded-2xl bg-amber-50 border border-amber-200 text-amber-800 px-3 py-2">
           Email isn't set up for Clara yet, so nothing is sent for now. Your choices are kept for when it is.

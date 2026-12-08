@@ -283,7 +283,7 @@ export default function AiConnectors({ className = 'bg-white rounded-[28px] clar
             <span className="text-xs text-zinc-400">and other MCP apps</span>
           </div>
           <p className="text-sm text-zinc-500 mt-0.5">
-            Use Clara from Claude, ChatGPT or any app that speaks MCP. It can read your sites' schedules and
+            Just for your account: connect your own Claude, ChatGPT or any app that speaks MCP to Clara. It can read your sites' schedules and
             articles, and — if you allow it per connector — draft, edit, publish or delete articles. Never more than your own rights.
           </p>
         </div>
