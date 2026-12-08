@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import axios from 'axios';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Maximize2, Mic, MicOff, Minimize2, MonitorUp, Phone, PhoneOff, UserPlus, Video, VideoOff } from 'lucide-react';
+import { Circle, Maximize2, Mic, MicOff, Minimize2, MonitorUp, Phone, PhoneOff, Square, UserPlus, Video, VideoOff } from 'lucide-react';
 import { useTeamCall } from '../../lib/teamCalls';
 import { getAvatarUrl } from '../../utils/avatar';
 
@@ -134,7 +134,7 @@ function AddPeople({ call, people, onInvite, onClose }) {
 
 /** Incoming-call card plus the floating call window. Mounted once for the whole app. */
 export default function TeamCallLayer() {
-  const { call, people, joined, remote, local, me, accept, decline, hangup, toggleMute, toggleCamera, toggleShare, invite } = useTeamCall();
+  const { call, people, joined, remote, local, me, accept, decline, hangup, toggleMute, toggleCamera, toggleShare, invite, recording, canRecord, startRecording, stopRecording } = useTeamCall();
   const [big, setBig] = useState(false);
   const [adding, setAdding] = useState(false);
   useEffect(() => { if (!call) { setBig(false); setAdding(false); } }, [call]);
@@ -212,6 +212,12 @@ export default function TeamCallLayer() {
                 {call.phase === 'active' && <Duration since={call.startedAt} />}
               </p>
             </div>
+            {recording && (
+              <span className="shrink-0 inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full bg-rose-500/15 text-rose-300 text-[11px] font-semibold" title={recording.mine ? 'You are recording this call' : `${recording.by?.name || 'A colleague'} is recording this call`} data-testid="team-call-rec">
+                <motion.span className="w-2 h-2 rounded-full bg-rose-500" animate={{ opacity: [1, 0.3, 1] }} transition={{ duration: 1.4, repeat: Infinity }} />
+                REC{!recording.mine && recording.by?.name ? ` · ${recording.by.name.split(' ')[0]}` : ''}
+              </span>
+            )}
             <button type="button" onClick={() => setBig((b) => !b)} className="w-9 h-9 rounded-full hover:bg-white/10 flex items-center justify-center text-white/70" aria-label={big ? 'Smaller' : 'Bigger'}>
               {big ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
             </button>
@@ -251,6 +257,11 @@ export default function TeamCallLayer() {
             {navigator.mediaDevices?.getDisplayMedia && (
               <ControlButton on={!local.sharing} label={local.sharing ? 'Stop sharing' : 'Share screen'} onClick={toggleShare}>
                 <MonitorUp className="w-5 h-5" />
+              </ControlButton>
+            )}
+            {call.id && call.phase === 'active' && canRecord && (!recording || recording.mine) && (
+              <ControlButton on={!recording} label={recording ? 'Stop recording' : 'Record this call (everyone sees it)'} onClick={recording ? stopRecording : startRecording} testId="team-call-record">
+                {recording ? <Square className="w-4 h-4 text-rose-600" fill="currentColor" /> : <Circle className="w-5 h-5 text-rose-400" fill="currentColor" />}
               </ControlButton>
             )}
             {call.id && call.phase !== 'outgoing' && (

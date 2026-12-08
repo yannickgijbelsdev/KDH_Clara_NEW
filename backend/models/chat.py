@@ -58,6 +58,8 @@ class ChatMessageResponse(BaseModel):
     attachment_type: Optional[str] = None
     attachment_name: Optional[str] = None
     created_at: str
+    kind: Optional[str] = None   # "call" for a call in the conversation
+    call: Optional[dict] = None  # {result, video, duration_seconds, recordings, ...}
 
 
 class TeamMemberResponse(BaseModel):

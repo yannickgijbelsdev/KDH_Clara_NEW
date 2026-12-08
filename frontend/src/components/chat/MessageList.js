@@ -1,7 +1,8 @@
-import { Fragment } from 'react';
-import { Check, CheckCheck, Trash2 } from 'lucide-react';
+import { Fragment, useEffect, useState } from 'react';
+import axios from 'axios';
+import { Check, CheckCheck, Loader2, Phone, PhoneIncoming, PhoneMissed, PhoneOff, Play, Trash2, Video } from 'lucide-react';
 import { Avatar } from './ChatAvatar';
-import { attachmentUrl, isAutoBody } from './chatShared';
+import { API, attachmentUrl, isAutoBody } from './chatShared';
 import ClaraAudio from '../ClaraAudio';
 
 const dayLabel = (iso) => {
@@ -42,6 +43,76 @@ function Attachment({ m, mine }) {
  * Bubbles grouped per sender: the avatar shows once at the bottom of each run,
  * the name once at the top (in rooms with more than two people).
  */
+const dur = (sec) => {
+  if (sec == null) return '';
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  const s = String(sec % 60).padStart(2, '0');
+  return h ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`;
+};
+
+/** A private recording: fetched with your sign-in, played inline. */
+function RecordingPlayer({ callId, rec }) {
+  const [url, setUrl] = useState(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => () => { if (url) URL.revokeObjectURL(url); }, [url]);
+  const load = async () => {
+    setBusy(true);
+    try {
+      const { data } = await axios.get(`${API}/team-calls/${callId}/recordings/${rec.id}`, { responseType: 'blob' });
+      setUrl(URL.createObjectURL(data));
+    } catch { /* not available */ } finally { setBusy(false); }
+  };
+  if (url) {
+    return rec.video
+      ? <video src={url} controls autoPlay className="mt-2 w-[320px] max-w-full rounded-2xl bg-black" />
+      : <audio src={url} controls autoPlay className="mt-2 w-[280px] max-w-full" />;
+  }
+  return (
+    <button type="button" onClick={load} disabled={busy} className="mt-2 inline-flex items-center gap-1.5 h-8 px-3 rounded-full bg-white border border-zinc-200 text-[12px] text-zinc-700 hover:bg-zinc-50 disabled:opacity-60">
+      {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Play className="w-3.5 h-3.5" fill="currentColor" />}
+      Recording{rec.seconds ? ` · ${dur(rec.seconds)}` : ''}{rec.by_name ? ` · by ${rec.by_name.split(' ')[0]}` : ''}
+    </button>
+  );
+}
+
+/** A call in the conversation: missed, declined, cancelled or answered (with how long). */
+function CallEntry({ m, userId }) {
+  const c = m.call || {};
+  const outgoing = c.caller_id === userId;
+  const kind = c.video ? 'video call' : 'audio call';
+  const Kind = c.video ? Video : Phone;
+  let Icon = Kind;
+  let tone = 'bg-zinc-100 text-zinc-700';
+  let label = m.body;
+  if (c.result === 'answered') {
+    Icon = outgoing ? Kind : PhoneIncoming;
+    label = `${c.video ? 'Video call' : 'Audio call'} · ${dur(c.duration_seconds)}`;
+  } else if (c.result === 'missed') {
+    Icon = PhoneMissed;
+    tone = outgoing ? 'bg-zinc-100 text-zinc-700' : 'bg-rose-50 text-rose-700';
+    label = outgoing ? `No answer · ${kind}` : `Missed ${kind}`;
+  } else if (c.result === 'declined') {
+    Icon = PhoneOff;
+    tone = 'bg-amber-50 text-amber-800';
+    label = outgoing ? `Declined · ${kind}` : `You declined a ${kind}`;
+  } else if (c.result === 'cancelled') {
+    Icon = PhoneOff;
+    label = outgoing ? `Cancelled ${kind}` : `Missed ${kind}`;
+    tone = outgoing ? 'bg-zinc-100 text-zinc-700' : 'bg-rose-50 text-rose-700';
+  }
+  return (
+    <div className="flex flex-col items-center py-2" data-testid={`call-entry-${m.id}`}>
+      <span className={`inline-flex items-center gap-2 h-9 pl-3 pr-3.5 rounded-full text-[12.5px] font-medium ${tone}`}>
+        <Icon className="w-4 h-4" />
+        {label}
+        <span className="font-normal opacity-60">{time(m.created_at)}</span>
+      </span>
+      {(c.recordings || []).map((r) => <RecordingPlayer key={r.id} callId={c.id} rec={r} />)}
+    </div>
+  );
+}
+
 /** Who read this message of yours: [{id, name, at}] */
 function readersOf(m, reads, byId) {
   if (!reads) return null;
@@ -78,7 +149,7 @@ function ReadMark({ m, reads, byId, others, detailed }) {
 export default function MessageList({ messages, userId, members = [], showNames = true, onDelete, compact = false, reads = null }) {
   const byId = Object.fromEntries(members.map((m) => [m.id, m]));
   const others = members.filter((x) => x.id !== userId).length;
-  const lastMineId = [...messages].reverse().find((x) => x.user_id === userId)?.id;
+  const lastMineId = [...messages].reverse().find((x) => x.user_id === userId && x.kind !== 'call')?.id;
   let lastDay = null;
 
   return (
@@ -95,6 +166,19 @@ export default function MessageList({ messages, userId, members = [], showNames 
         const last = !next || next.user_id !== m.user_id || new Date(next.created_at).toDateString() !== day || gap(m, next);
         const sender = byId[m.user_id] || { id: m.user_id, name: m.user_name };
         const text = isAutoBody(m) ? '' : m.body;
+
+        if (m.kind === 'call') {
+          return (
+            <Fragment key={m.id}>
+              {newDay && (
+                <div className="flex justify-center py-3">
+                  <span className="text-[11px] text-zinc-400 bg-zinc-100 rounded-full px-3 py-1">{dayLabel(m.created_at)}</span>
+                </div>
+              )}
+              <CallEntry m={m} userId={userId} />
+            </Fragment>
+          );
+        }
 
         return (
           <Fragment key={m.id}>

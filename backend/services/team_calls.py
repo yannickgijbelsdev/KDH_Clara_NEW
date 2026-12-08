@@ -301,8 +301,13 @@ async def leave(user: dict, call_id: str, reason: str = "left"):
 
 
 async def _end(call: dict, outcome: str):
-    await db.team_calls.update_one({"id": call["id"]}, {"$set": {"status": "ended", "outcome": outcome, "ended_at": iso()}})
+    ended_at = iso()
+    await db.team_calls.update_one({"id": call["id"]}, {"$set": {"status": "ended", "outcome": outcome, "ended_at": ended_at, "recording_by": None}})
     await send_many(call["participants"], {"type": "ended", "call_id": call["id"], "outcome": outcome})
+    try:
+        await _log_to_chat({**call, "outcome": outcome, "ended_at": ended_at})
+    except Exception as e:
+        logger.warning(f"call log in chat failed: {e}")
     if outcome in ("missed", "cancelled") and not call.get("started_at"):
         missed = [u for u in call["participants"] if u != call["caller_id"] and u not in call.get("declined", [])]
         if missed:
@@ -319,6 +324,93 @@ async def _end(call: dict, outcome: str):
                 )
             except Exception as e:
                 logger.warning(f"missed-call notice failed: {e}")
+
+
+# ── In the chat: missed / declined / answered + how long, and recordings ──
+
+def _seconds(call: dict) -> Optional[int]:
+    if not (call.get("started_at") and call.get("ended_at")):
+        return None
+    try:
+        return max(0, int((datetime.fromisoformat(call["ended_at"]) - datetime.fromisoformat(call["started_at"])).total_seconds()))
+    except Exception:
+        return None
+
+
+def duration_label(seconds: Optional[int]) -> str:
+    if seconds is None:
+        return ""
+    h, rest = divmod(seconds, 3600)
+    m, s = divmod(rest, 60)
+    return f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}"
+
+
+def call_summary(call: dict) -> dict:
+    """What the chat shows for a call."""
+    kind = "Video call" if call.get("video") else "Audio call"
+    seconds = _seconds(call)
+    if call.get("started_at"):
+        result, text = "answered", f"{kind} · {duration_label(seconds)}"
+    elif call.get("outcome") == "declined":
+        result, text = "declined", f"Declined {kind.lower()}"
+    elif call.get("outcome") == "cancelled":
+        result, text = "cancelled", f"Cancelled {kind.lower()}"
+    else:
+        result, text = "missed", f"Missed {kind.lower()}"
+    return {"result": result, "text": text, "duration_seconds": seconds}
+
+
+async def _thread_for(call: dict) -> Optional[str]:
+    if call.get("thread_id"):
+        return call["thread_id"]
+    people = sorted(set(call.get("participants") or []))
+    if len(people) != 2:
+        return None
+    t = await db.chat_threads.find_one(
+        {"type": "private", "main_site_id": call.get("main_site_id"), "member_ids": {"$all": people, "$size": 2}},
+        {"_id": 0, "id": 1})
+    return (t or {}).get("id")
+
+
+async def _log_to_chat(call: dict):
+    thread_id = await _thread_for(call)
+    if not thread_id:
+        return
+    info = call_summary(call)
+    fresh = await _load(call["id"]) or call
+    doc = {
+        "thread_id": thread_id, "user_id": call["caller_id"], "body": info["text"], "kind": "call",
+        "call": {"id": call["id"], "video": bool(call.get("video")), "result": info["result"],
+                 "duration_seconds": info["duration_seconds"], "caller_id": call["caller_id"],
+                 "participants": call.get("participants") or [],
+                 "recordings": [{k: v for k, v in r.items() if k != "storage_path"} for r in (fresh.get("recordings") or [])]},
+        "created_at": call.get("ended_at") or iso(),
+    }
+    existing = await db.chat_messages.find_one({"kind": "call", "call.id": call["id"]}, {"_id": 0, "id": 1})
+    if existing:
+        await db.chat_messages.update_one({"id": existing["id"]}, {"$set": doc})
+    else:
+        await db.chat_messages.insert_one({"id": str(uuid.uuid4()), **doc})
+
+
+async def set_recording(user: dict, call_id: str, on: bool):
+    """Everyone in the call sees that it is being recorded, and by whom."""
+    call = await _load(call_id)
+    if not call or user["id"] not in call["joined"] or call["status"] != "active":
+        return None
+    await db.team_calls.update_one({"id": call_id}, {"$set": {"recording_by": user["id"] if on else None}})
+    await send_many(call["joined"], {"type": "recording", "call_id": call_id, "on": on, "by": await user_card(user["id"])})
+    return None
+
+
+async def add_recording(call_id: str, user: dict, storage_path: str, content_type: str, size: int, seconds: Optional[int]) -> dict:
+    rec = {"id": uuid.uuid4().hex[:12], "by": user["id"], "by_name": user.get("name"), "storage_path": storage_path,
+           "content_type": content_type, "size": size, "seconds": seconds, "video": content_type.startswith("video/"), "at": iso()}
+    await db.team_calls.update_one({"id": call_id}, {"$push": {"recordings": rec}})
+    public_rec = {k: v for k, v in rec.items() if k != "storage_path"}
+    # The call may already be in the chat: add it there too.
+    await db.chat_messages.update_one({"kind": "call", "call.id": call_id}, {"$push": {"call.recordings": public_rec}})
+    return public_rec
 
 
 async def invite(user: dict, call_id: str, user_ids: list):

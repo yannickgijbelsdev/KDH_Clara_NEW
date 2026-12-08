@@ -1167,6 +1167,8 @@ async def team_calls_websocket(websocket: WebSocket):
                 await team_calls.relay(user, call_id, msg.get("to"), msg.get("data") or {})
             elif kind == "state":
                 await team_calls.broadcast_state(user, call_id, msg.get("state") or {})
+            elif kind == "record":
+                await team_calls.set_recording(user, call_id, bool(msg.get("on")))
             if reply:
                 if msg.get("ref"):
                     reply = {**reply, "ref": msg["ref"]}

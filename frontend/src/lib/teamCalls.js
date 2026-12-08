@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import { useAuth } from '../context/AuthContext';
 import { soundOn } from './chime';
 import { useInbox } from './inbox';
+import { canRecord, startCallRecording } from './callRecorder';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 const WS_BASE = process.env.REACT_APP_BACKEND_URL?.replace(/^https/, 'wss').replace(/^http/, 'ws');
@@ -121,6 +122,11 @@ export function TeamCallProvider({ children }) {
   const [joined, setJoined] = useState([]); // ids of others in the call
   const [remote, setRemote] = useState({}); // id -> { stream, state }
   const [local, setLocal] = useState({ stream: null, muted: false, camera: false, sharing: false });
+  const [recording, setRecording] = useState(null); // { by: card, mine: bool, since }
+  const recorderRef = useRef(null);
+  const peopleRef = useRef({});
+  const remoteRef = useRef({});
+  const joinedRef = useRef([]);
 
   const ws = useRef(null);
   const ice = useRef(FALLBACK_ICE);
@@ -133,6 +139,9 @@ export function TeamCallProvider({ children }) {
   const giveUp = useRef(null);
   const screenTrack = useRef(null);
   localRef.current = local;
+  peopleRef.current = people;
+  remoteRef.current = remote;
+  joinedRef.current = joined;
   callRef.current = call;
 
   const send = useCallback((msg) => {
@@ -238,7 +247,30 @@ export function TeamCallProvider({ children }) {
     ringTimer.current = null;
   };
 
+  // Stop our recording (if any) and upload it; it then shows with the call in the chat.
+  const finishRecording = useCallback(async (callId) => {
+    const rec = recorderRef.current;
+    if (!rec) return;
+    recorderRef.current = null;
+    try {
+      const { blob, type, seconds } = await rec.stop();
+      if (!blob.size || !callId) return;
+      const form = new FormData();
+      form.append('file', blob, `call.${type.includes('mp4') ? 'mp4' : type.includes('ogg') ? 'ogg' : 'webm'}`);
+      form.append('seconds', String(seconds));
+      const t = toast.loading('Saving the recording…');
+      try {
+        await axios.post(`${API}/team-calls/${callId}/recording`, form);
+        toast.success('Recording saved. You find it with the call in the chat.', { id: t });
+      } catch (e) {
+        toast.error(e.response?.data?.detail || 'Could not save the recording', { id: t });
+      }
+    } catch { /* recorder already gone */ }
+  }, []);
+
   const teardown = useCallback(() => {
+    if (recorderRef.current) finishRecording(callRef.current?.id);
+    setRecording(null);
     stopRinging();
     Object.keys(pcs.current).forEach((id) => { try { pcs.current[id].close(); } catch { /* ignore */ } });
     pcs.current = {};
@@ -250,7 +282,7 @@ export function TeamCallProvider({ children }) {
     setRemote({});
     setJoined([]);
     setCall(null);
-  }, []);
+  }, [finishRecording]);
 
   // ── Socket ─────────────────────────────────────────────────────────
 
@@ -323,6 +355,12 @@ export function TeamCallProvider({ children }) {
       if (callRef.current?.id !== msg.call_id) return;
       if (msg.outcome === 'declined') toast.message('Call declined');
       teardown();
+    },
+    recording: (msg) => {
+      if (callRef.current?.id !== msg.call_id) return;
+      const mine = msg.by?.id === userId;
+      setRecording(msg.on ? { by: msg.by, mine, since: Date.now() } : null);
+      if (!mine) toast.message(msg.on ? `${msg.by?.name || 'A colleague'} is recording this call` : 'Recording stopped');
     },
     gone: () => { toast.message('That call has already ended'); teardown(); },
     error: (msg) => { toast.error(msg.message || 'Call failed'); teardown(); },
@@ -487,15 +525,47 @@ export function TeamCallProvider({ children }) {
     } catch { /* picker closed */ }
   }, []);
 
+  const startRecording = useCallback(() => {
+    const c = callRef.current;
+    if (!c?.id || c.phase !== 'active' || recorderRef.current || !canRecord()) return;
+    try {
+      recorderRef.current = startCallRecording({
+        video: !!c.video || localRef.current.camera || localRef.current.sharing,
+        getParticipants: () => {
+          const l = localRef.current;
+          const mine = { id: userId, name: peopleRef.current[userId]?.name || 'You', stream: l.sharing ? new MediaStream([...(l.screen?.getVideoTracks() || []), ...(l.stream?.getAudioTracks() || [])]) : l.stream, video: l.camera || l.sharing };
+          const others = joinedRef.current.map((id) => {
+            const r = remoteRef.current[id] || {};
+            return { id, name: peopleRef.current[id]?.name || 'Colleague', stream: r.stream, video: !!r.state?.camera && !!r.stream?.getVideoTracks().length };
+          });
+          return [...others, mine];
+        },
+      });
+      send({ type: 'record', call_id: c.id, on: true });
+      setRecording({ by: peopleRef.current[userId] || { id: userId }, mine: true, since: Date.now() });
+    } catch (e) {
+      recorderRef.current = null;
+      toast.error('Recording is not possible in this browser');
+    }
+  }, [send, userId]);
+
+  const stopRecording = useCallback(() => {
+    const c = callRef.current;
+    if (!recorderRef.current) return;
+    if (c?.id) send({ type: 'record', call_id: c.id, on: false });
+    setRecording(null);
+    finishRecording(c?.id);
+  }, [send, finishRecording]);
+
   const invite = useCallback((userIds) => {
     const c = callRef.current;
     if (c?.id && userIds?.length) send({ type: 'invite', call_id: c.id, user_ids: userIds });
   }, [send]);
 
   const value = useMemo(() => ({
-    call, people, joined, remote, local, me: userId,
-    startCall, accept, decline, hangup, toggleMute, toggleCamera, toggleShare, invite,
-  }), [call, people, joined, remote, local, userId, startCall, accept, decline, hangup, toggleMute, toggleCamera, toggleShare, invite]);
+    call, people, joined, remote, local, me: userId, recording, canRecord: canRecord(),
+    startCall, accept, decline, hangup, toggleMute, toggleCamera, toggleShare, invite, startRecording, stopRecording,
+  }), [call, people, joined, remote, local, userId, recording, startCall, accept, decline, hangup, toggleMute, toggleCamera, toggleShare, invite, startRecording, stopRecording]);
 
   return createElement(TeamCallContext.Provider, { value }, children);
 }
