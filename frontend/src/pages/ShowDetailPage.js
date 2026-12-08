@@ -8,8 +8,6 @@ import PresenterComposite from '../components/PresenterComposite';
 import {
   ArrowLeft,
   X,
-  Wifi,
-  WifiOff,
   Image,
   Loader2,
   FileText,
@@ -180,7 +178,7 @@ const ShowDetailPage = () => {
   const imageInputRef = useRef(null);
   
   // WebSocket state
-  const [isConnected, setIsConnected] = useState(false);
+  const [, setIsConnected] = useState(false);
   const [presence, setPresence] = useState([]);
   const [wsRef, setWsRef] = useState(null);
   
@@ -549,15 +547,6 @@ const ShowDetailPage = () => {
               {show.is_recurring && (
                 <span className="flex items-center gap-1 px-2 py-0.5 bg-[#7380b6]/10 text-[#5f6ca3] rounded-full text-xs font-medium">
                   Recurring
-                </span>
-              )}
-              {isConnected ? (
-                <span className="flex items-center gap-1 text-xs text-green-600" title="Live connection">
-                  <Wifi className="w-3.5 h-3.5" />
-                </span>
-              ) : (
-                <span className="flex items-center gap-1 text-xs text-zinc-400" title="Offline">
-                  <WifiOff className="w-3.5 h-3.5" />
                 </span>
               )}
             </div>

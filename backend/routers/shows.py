@@ -1109,6 +1109,14 @@ async def get_show(
     return await _enrich_show_video_endpoint(show)
 
 
+def _show_update_op(update_dict: dict) -> dict:
+    """$set the changes; a new date or start time re-arms the empty-rundown notice."""
+    op = {"$set": update_dict}
+    if "date" in update_dict or "start_time" in update_dict:
+        op["$unset"] = {"empty_rundown_notified_at": ""}
+    return op
+
+
 @shows_router.put("/{show_id}", response_model=ShowResponse)
 async def update_show(
     show_id: str,
@@ -1194,12 +1202,12 @@ async def update_show(
                 ]
             }
         
-        await db.shows.update_many(update_query, {"$set": update_dict})
+        await db.shows.update_many(update_query, _show_update_op(update_dict))
     else:
         # Update only this show
         await db.shows.update_one(
             {"id": show_id},
-            {"$set": update_dict}
+            _show_update_op(update_dict)
         )
     
     updated_show = await db.shows.find_one({"id": show_id}, {"_id": 0})

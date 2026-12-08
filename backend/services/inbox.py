@@ -258,6 +258,51 @@ async def fire_due_reminders() -> int:
     return fired
 
 
+# How long before a show starts its presenters hear that the rundown is empty.
+EMPTY_RUNDOWN_LEAD_MINUTES = 30
+_SKIP_SHOW_STATUSES = ("cancelled", "canceled", "completed")
+
+
+async def remind_empty_rundowns(now: Optional[datetime] = None) -> int:
+    """Tell the people on a show that it starts soon while its rundown is empty.
+
+    Show dates and times are Brussels local time. Each show gets this notice
+    once (`empty_rundown_notified_at` on the show)."""
+    from services.timezone_utils import BRUSSELS_TZ
+    now_local = (now or _now()).astimezone(BRUSSELS_TZ)
+    horizon = now_local + timedelta(minutes=EMPTY_RUNDOWN_LEAD_MINUTES)
+    dates = sorted({now_local.strftime("%Y-%m-%d"), horizon.strftime("%Y-%m-%d")})
+    sent = 0
+    async for show in db.shows.find(
+        {"date": {"$in": dates}, "empty_rundown_notified_at": {"$exists": False},
+         "status": {"$nin": list(_SKIP_SHOW_STATUSES)}},
+        {"_id": 0, "id": 1, "title": 1, "date": 1, "start_time": 1, "presenter_ids": 1,
+         "editor_id": 1, "main_site_id": 1},
+    ):
+        try:
+            start = datetime.strptime(f"{show['date']} {show['start_time']}", "%Y-%m-%d %H:%M").replace(tzinfo=BRUSSELS_TZ)
+        except (KeyError, TypeError, ValueError):
+            continue
+        if not (now_local <= start <= horizon):
+            continue
+        if await db.rundown_items.find_one({"show_id": show["id"]}, {"_id": 1}):
+            continue
+        claimed = await db.shows.update_one(
+            {"id": show["id"], "empty_rundown_notified_at": {"$exists": False}},
+            {"$set": {"empty_rundown_notified_at": iso()}})
+        if not claimed.modified_count:
+            continue
+        people = [u for u in (show.get("presenter_ids") or []) if u] or [show.get("editor_id")]
+        minutes = max(1, round((start - now_local).total_seconds() / 60))
+        title = f"{show.get('title') or 'Your show'} starts in {minutes} min"
+        await notify(people, "reminder", title,
+                     f"The rundown is still empty. Add the items for {start.strftime('%H:%M')} before you go on air.",
+                     link=f"/shows/{show['id']}", main_site_id=show.get("main_site_id"),
+                     severity="warning", group=f"empty-rundown-{show['id']}")
+        sent += 1
+    return sent
+
+
 async def send_away_digests(min_age_minutes: int = 20) -> int:
     """One bundled mail per absent user for what piled up while they were away."""
     from services.email_service import _get_branding_info, send_email_with_config
@@ -331,6 +376,8 @@ async def _loop():
     while True:
         try:
             await fire_due_reminders()
+            if tick % 2 == 0:
+                await remind_empty_rundowns()
             if tick % 10 == 0:
                 await send_away_digests()
         except Exception as e:
