@@ -7,7 +7,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover';
 import { Switch } from '../ui/switch';
 import { getAvatarUrl } from '../../utils/avatar';
 import { confirmAction } from '../../lib/dialogs';
-import { timeAgo } from '../../lib/inbox';
+import { timeAgo, useInbox } from '../../lib/inbox';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -139,8 +139,19 @@ export default function SupportQueueButton() {
   const [data, setData] = useState(null);
   const [tab, setTab] = useState('queue');
 
+  const { subscribe } = useInbox();
+
   const load = useCallback(() => axios.get(`${API}/support-staff/me`).then(({ data: d }) => setData(d)).catch(() => {}), []);
-  useEffect(() => { load(); const t = setInterval(load, 60000); return () => clearInterval(t); }, [load]);
+  // The count covers tickets from every site. Refresh it often, right away when
+  // a ticket notification comes in, and when the tab gets focus again.
+  useEffect(() => {
+    load();
+    const t = setInterval(() => { if (document.visibilityState === 'visible') load(); }, 15000);
+    const onFocus = () => load();
+    window.addEventListener('focus', onFocus);
+    return () => { clearInterval(t); window.removeEventListener('focus', onFocus); };
+  }, [load]);
+  useEffect(() => subscribe((item) => { if (item?.kind === 'ticket') load(); }), [subscribe, load]);
 
   const update = async (patch) => {
     setData((d) => ({ ...d, queue: { ...d.queue, ...patch } }));
@@ -166,8 +177,8 @@ export default function SupportQueueButton() {
           <KoodhMark className={`w-6 h-6 ${q.signed_in ? '' : 'opacity-40 grayscale'}`} />
           <span className="text-[10px] font-bold leading-none text-zinc-500">Support</span>
           <span className={`absolute -bottom-1 -right-1 w-3 h-3 rounded-full ring-2 ring-white ${q.signed_in ? 'bg-emerald-500' : 'bg-zinc-300'}`} />
-          {waiting > 0 && q.signed_in && (
-            <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#7380b6] text-white text-[10px] font-bold flex items-center justify-center ring-2 ring-white">{waiting > 9 ? '9+' : waiting}</span>
+          {waiting > 0 && (
+            <span className="absolute -top-1.5 -right-1.5 min-w-[20px] h-5 px-1 rounded-full bg-rose-500 text-white text-[10.5px] font-bold flex items-center justify-center ring-2 ring-white clara-rail-badge" data-testid="support-queue-badge">{waiting > 9 ? '9+' : waiting}</span>
           )}
           <span className="pointer-events-none absolute right-full mr-3 whitespace-nowrap rounded-full bg-zinc-900 text-white text-[11px] font-medium px-3 py-1.5 opacity-0 group-hover:opacity-100 transition-opacity">
             {q.signed_in ? 'Signed in to Support Queue' : 'Signed out of Support Queue'}
