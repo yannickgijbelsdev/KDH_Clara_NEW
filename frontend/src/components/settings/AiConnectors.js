@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import axios from 'axios';
 import { format, formatDistanceToNow, parseISO } from 'date-fns';
 import { toast } from 'sonner';
-import { Check, Copy, Loader2, Trash2 } from 'lucide-react';
+import { Check, Copy, Loader2, SlidersHorizontal, Trash2 } from 'lucide-react';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '../ui/dialog';
 import { Input } from '../ui/input';
 import { confirmAction } from '../../lib/dialogs';
@@ -116,6 +116,78 @@ function Instructions({ connector }) {
   );
 }
 
+const SCOPE_INFO = {
+  read: { label: 'Read', hint: 'Sites, schedules and articles. Always on.' },
+  drafts: { label: 'Save drafts', hint: 'New articles, never published by themselves' },
+  edit: { label: 'Edit articles', hint: 'Change title, text, intro or photo' },
+  publish: { label: 'Publish', hint: 'Put articles live or take them offline (site and news admins)' },
+  delete: { label: 'Delete', hint: 'Move articles to the trash; you can restore them in Clara' },
+};
+const SCOPE_ORDER = ['read', 'drafts', 'edit', 'publish', 'delete'];
+export const DEFAULT_SCOPES = ['read', 'drafts'];
+
+/** What a connector may do in Clara, and on which sites. Your own role still applies. */
+function Rights({ scopes, setScopes, sites, setSites }) {
+  const [allSites, setAllSites] = useState(null);
+  useEffect(() => {
+    axios.get(`${API}/mcp/sites`).then(({ data }) => setAllSites(data.sites || [])).catch(() => setAllSites([]));
+  }, []);
+  const toggle = (id) => {
+    if (id === 'read') return;
+    setScopes(scopes.includes(id) ? scopes.filter((x) => x !== id) : [...scopes, id]);
+  };
+  const toggleSite = (slug) => setSites(sites.includes(slug) ? sites.filter((x) => x !== slug) : [...sites, slug]);
+
+  return (
+    <div data-testid="mcp-rights">
+      <p className="text-sm text-zinc-700">What may it do?</p>
+      <div className="mt-2 space-y-1.5">
+        {SCOPE_ORDER.map((id) => {
+          const on = id === 'read' || scopes.includes(id);
+          return (
+            <button
+              key={id}
+              type="button"
+              onClick={() => toggle(id)}
+              disabled={id === 'read'}
+              className={`w-full flex items-center gap-3 rounded-2xl border px-3 py-2.5 text-left transition-colors ${on ? 'border-[#7380b6]/40 bg-[#7380b6]/[0.06]' : 'border-zinc-200 hover:bg-zinc-50'} ${id === 'read' ? 'cursor-default' : ''} ${id === 'delete' && on ? 'border-rose-300 bg-rose-50/60' : ''}`}
+              data-testid={`mcp-scope-${id}`}
+              aria-pressed={on}
+            >
+              <span className={`w-5 h-5 shrink-0 rounded-full flex items-center justify-center ${on ? (id === 'delete' ? 'bg-rose-500 text-white' : 'bg-[#7380b6] text-white') : 'border border-zinc-300'}`}>
+                {on && <Check className="w-3 h-3" />}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm text-zinc-900">{SCOPE_INFO[id].label}</span>
+                <span className="block text-xs text-zinc-500">{SCOPE_INFO[id].hint}</span>
+              </span>
+            </button>
+          );
+        })}
+      </div>
+      <p className="mt-2 text-xs text-zinc-400">Changing or deleting a live article also needs Publish. Your role on each site still applies.</p>
+
+      <p className="mt-5 text-sm text-zinc-700">On which sites?</p>
+      <div className="mt-2 flex flex-wrap gap-1.5">
+        <button type="button" onClick={() => setSites([])} className={`h-8 px-3 rounded-full text-xs font-medium ${sites.length === 0 ? 'bg-zinc-900 text-white' : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200'}`}>
+          All my sites
+        </button>
+        {(allSites || []).map((st) => (
+          <button key={st.slug} type="button" onClick={() => toggleSite(st.slug)} className={`h-8 px-3 rounded-full text-xs font-medium ${sites.includes(st.slug) ? 'bg-[#7380b6] text-white' : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200'}`}>
+            {st.name}
+          </button>
+        ))}
+        {allSites === null && <Loader2 className="w-4 h-4 animate-spin text-zinc-400 self-center" />}
+      </div>
+    </div>
+  );
+}
+
+function scopeSummary(t) {
+  const s = (t.scopes || DEFAULT_SCOPES).filter((x) => x !== 'read').map((x) => SCOPE_INFO[x]?.label.toLowerCase());
+  return `Read${s.length ? `, ${s.join(', ')}` : ' only'}${t.sites?.length ? ` · ${t.sites.length} site${t.sites.length === 1 ? '' : 's'}` : ''}`;
+}
+
 export default function AiConnectors({ className = 'bg-white rounded-[28px] clara-soft p-6' }) {
   const [tokens, setTokens] = useState(null);
   const [open, setOpen] = useState(false);
@@ -124,6 +196,9 @@ export default function AiConnectors({ className = 'bg-white rounded-[28px] clar
   const [days, setDays] = useState(90);
   const [created, setCreated] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [scopes, setScopes] = useState(DEFAULT_SCOPES);
+  const [sites, setSites] = useState([]);
+  const [editing, setEditing] = useState(null); // connector whose rights are being changed
 
   const load = async () => {
     try {
@@ -139,6 +214,8 @@ export default function AiConnectors({ className = 'bg-white rounded-[28px] clar
     setStep(1);
     setName('Claude');
     setDays(90);
+    setScopes(DEFAULT_SCOPES);
+    setSites([]);
     setCreated(null);
     setOpen(true);
   };
@@ -146,12 +223,27 @@ export default function AiConnectors({ className = 'bg-white rounded-[28px] clar
   const create = async () => {
     setBusy(true);
     try {
-      const { data } = await axios.post(`${API}/mcp/tokens`, { name, days });
+      const { data } = await axios.post(`${API}/mcp/tokens`, { name, days, scopes, sites });
       setCreated(data);
       setStep(2);
       load();
     } catch (e) {
       toast.error(e.response?.data?.detail || 'Could not create the connector');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const openRights = (t) => { setEditing(t); setScopes(t.scopes || DEFAULT_SCOPES); setSites(t.sites || []); };
+  const saveRights = async () => {
+    setBusy(true);
+    try {
+      await axios.put(`${API}/mcp/tokens/${editing.id}`, { scopes, sites });
+      toast.success('Saved. The app uses the new rights from its next request.');
+      setEditing(null);
+      load();
+    } catch (e) {
+      toast.error(e.response?.data?.detail || 'Could not save');
     } finally {
       setBusy(false);
     }
@@ -180,7 +272,7 @@ export default function AiConnectors({ className = 'bg-white rounded-[28px] clar
           <h2 className="text-base font-semibold text-zinc-900">AI connector (MCP)</h2>
           <p className="text-sm text-zinc-500 mt-0.5">
             Use Clara from Claude, ChatGPT or any app that speaks MCP. It can read your sites' schedules and
-            articles, and save new articles as drafts — always with your own rights.
+            articles, and — if you allow it per connector — draft, edit, publish or delete articles. Never more than your own rights.
           </p>
         </div>
         <button
@@ -207,7 +299,16 @@ export default function AiConnectors({ className = 'bg-white rounded-[28px] clar
                   {t.last_used_at ? `last used ${formatDistanceToNow(parseISO(t.last_used_at), { addSuffix: true })}` : 'not used yet'}
                   {t.expires_at && <span className={parseISO(t.expires_at) < new Date() ? 'text-rose-600' : ''}>{' · '}{expiryLabel(t.expires_at)}</span>}
                 </div>
+                <div className="text-xs text-[#5f6ca3] mt-0.5">{scopeSummary(t)}</div>
               </div>
+              <button
+                type="button"
+                onClick={() => openRights(t)}
+                className="h-9 px-3 rounded-full inline-flex items-center gap-1.5 text-xs font-medium text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100"
+                data-testid={`mcp-rights-${t.id}`}
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5" /> Rights
+              </button>
               <button
                 type="button"
                 onClick={() => remove(t)}
@@ -222,7 +323,7 @@ export default function AiConnectors({ className = 'bg-white rounded-[28px] clar
       )}
 
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-w-lg rounded-[28px] bg-white border-zinc-200 p-6">
+        <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto rounded-[28px] bg-white border-zinc-200 p-6">
           <div className="flex items-center gap-2 text-xs text-zinc-400 mb-1">
             <span className={step === 1 ? 'text-[#5f6ca3] font-medium' : ''}>1 Name</span>
             <span>›</span>
@@ -254,6 +355,7 @@ export default function AiConnectors({ className = 'bg-white rounded-[28px] clar
                 ))}
               </div>
               <p className="mt-2 text-xs text-zinc-400">After that the app loses access and you make a new link.</p>
+              <div className="mt-5"><Rights scopes={scopes} setScopes={setScopes} sites={sites} setSites={setSites} /></div>
               <div className="flex justify-end gap-2 mt-6">
                 <button type="button" onClick={() => setOpen(false)} className="h-10 px-4 rounded-full text-sm text-zinc-600 hover:bg-zinc-100">Cancel</button>
                 <button type="button" onClick={create} disabled={busy || !name.trim()} className="inline-flex items-center gap-2 h-10 px-5 rounded-full bg-[#7380b6] hover:bg-[#5f6ca3] text-white text-sm font-medium disabled:opacity-50">
@@ -290,6 +392,19 @@ export default function AiConnectors({ className = 'bg-white rounded-[28px] clar
               </div>
             </>
           )}
+        </DialogContent>
+      </Dialog>
+      <Dialog open={!!editing} onOpenChange={(v) => { if (!v) setEditing(null); }}>
+        <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto rounded-[28px] bg-white border-zinc-200 p-6" data-testid="mcp-rights-dialog">
+          <DialogTitle className="text-lg text-zinc-900">Rights for “{editing?.name}”</DialogTitle>
+          <DialogDescription className="text-sm text-zinc-500">What Claude, ChatGPT or another app may do in Clara with this connector.</DialogDescription>
+          <div className="mt-4"><Rights scopes={scopes} setScopes={setScopes} sites={sites} setSites={setSites} /></div>
+          <div className="flex justify-end gap-2 mt-6">
+            <button type="button" onClick={() => setEditing(null)} className="h-10 px-4 rounded-full text-sm text-zinc-600 hover:bg-zinc-100">Cancel</button>
+            <button type="button" onClick={saveRights} disabled={busy} className="inline-flex items-center gap-2 h-10 px-5 rounded-full bg-[#7380b6] hover:bg-[#5f6ca3] text-white text-sm font-medium disabled:opacity-50" data-testid="mcp-rights-save">
+              {busy && <Loader2 className="w-4 h-4 animate-spin" />} Save
+            </button>
+          </div>
         </DialogContent>
       </Dialog>
     </section>

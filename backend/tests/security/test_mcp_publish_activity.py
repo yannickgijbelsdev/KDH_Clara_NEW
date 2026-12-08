@@ -5,8 +5,8 @@ import json
 from helpers import SITE_A, auth
 
 
-def _connector(client, tokens, who):
-    r = client.post("/api/mcp/tokens", json={"name": "Claude"}, headers=auth(tokens[who]))
+def _connector(client, tokens, who, scopes=("read", "drafts", "edit", "publish", "delete"), sites=None):
+    r = client.post("/api/mcp/tokens", json={"name": "Claude", "sites": sites, **({"scopes": list(scopes)} if scopes is not None else {})}, headers=auth(tokens[who]))
     assert r.status_code == 200, r.text
     return r.json()["token"]
 
@@ -70,3 +70,47 @@ def test_status_shows_app_and_what_was_asked(client, tokens, db):
     other = client.get("/api/mcp/activity", headers=auth(tokens["network_admin"])).json()["items"]
     assert other == []
     assert len(client.get("/api/mcp/activity", headers=h).json()["items"]) == 1
+
+
+def test_new_connectors_read_and_draft_only(client, tokens, db):
+    t = _connector(client, tokens, "admin_a", scopes=None)
+    names = {x["name"] for x in _rpc(client, t, "tools/list")["tools"]}
+    assert names == {"list_sites", "get_schedule", "search_content", "get_article", "create_draft"}
+    _, draft = _call(client, t, "create_draft", site="site-a", title="x", body="y")
+    err, msg = _call(client, t, "delete_article", site="site-a", id=draft["id"])
+    assert err and "isn't allowed" in msg
+    assert "deleted_at" not in asyncio.run(db.content_items.find_one({"id": draft["id"]}))
+
+
+def test_each_person_sets_their_connectors_rights(client, tokens, db):
+    t = _connector(client, tokens, "admin_a", scopes=["read", "drafts"])
+    h = auth(tokens["admin_a"], SITE_A)
+    tid = client.get("/api/mcp/tokens", headers=h).json()["tokens"][0]["id"]
+    r = client.put(f"/api/mcp/tokens/{tid}", json={"scopes": ["drafts", "delete"]}, headers=h)
+    assert r.status_code == 200 and r.json()["scopes"] == ["read", "drafts", "delete"]
+    _, draft = _call(client, t, "create_draft", site="site-a", title="Bye", body="y")
+    err, out = _call(client, t, "delete_article", site="site-a", id=draft["id"])
+    assert not err and out["status"] == "in_trash"
+    assert asyncio.run(db.content_items.find_one({"id": draft["id"]}))["deleted_via"] == "mcp"
+    # Someone else can't change your connector.
+    assert client.put(f"/api/mcp/tokens/{tid}", json={"scopes": ["publish"]}, headers=auth(tokens["network_admin"])).status_code == 404
+
+
+def test_live_articles_need_publish_rights_to_edit_or_delete(client, tokens, db):
+    t = _connector(client, tokens, "admin_a", scopes=["read", "drafts", "edit", "delete"])
+    _, draft = _call(client, t, "create_draft", site="site-a", title="Live", body="y")
+    asyncio.run(db.content_items.update_one({"id": draft["id"]}, {"$set": {"status": "published"}}))
+    assert _call(client, t, "update_article", site="site-a", id=draft["id"], title="New")[0]
+    assert _call(client, t, "delete_article", site="site-a", id=draft["id"])[0]
+    t2 = _connector(client, tokens, "admin_a")
+    err, out = _call(client, t2, "update_article", site="site-a", id=draft["id"], title="New", excerpt="Intro")
+    assert not err and set(out["changed"]) == {"title", "excerpt"}
+    assert not _call(client, t2, "unpublish_article", site="site-a", id=draft["id"])[0]
+    assert asyncio.run(db.content_items.find_one({"id": draft["id"]}))["status"] == "ready"
+
+
+def test_connector_can_be_limited_to_some_sites(client, tokens, db):
+    t = _connector(client, tokens, "network_admin", scopes=["read"], sites=["site-b"])
+    _, sites = _call(client, t, "list_sites")
+    assert [x["slug"] for x in sites] == ["site-b"]
+    assert _call(client, t, "search_content", site="site-a")[0]

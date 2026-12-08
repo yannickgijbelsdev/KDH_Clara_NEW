@@ -58,9 +58,40 @@ def _public_base(request: Request) -> str:
     return base.rstrip("/")
 
 
+# What a connector may do. Each person picks these per connector; their own
+# role on a site still applies on top.
+SCOPES = {
+    "read": "See sites, schedules and articles",
+    "drafts": "Save new articles as drafts",
+    "edit": "Change existing articles",
+    "publish": "Publish and unpublish articles",
+    "delete": "Move articles to the trash",
+}
+DEFAULT_SCOPES = ["read", "drafts"]
+
+
+def _clean_scopes(scopes) -> list:
+    if scopes is None:
+        return list(DEFAULT_SCOPES)
+    out = [s for s in SCOPES if s in set(scopes)]
+    return out if "read" in out else ["read", *out]  # reading is needed for everything else
+
+
+def token_scopes(doc: dict) -> list:
+    return _clean_scopes(doc.get("scopes"))
+
+
 class TokenCreate(BaseModel):
     name: Optional[str] = None
     days: Optional[int] = None  # how long the connector works; see TOKEN_DAYS
+    scopes: Optional[list] = None
+    sites: Optional[list] = None  # site slugs; empty or missing: every site you can reach
+
+
+class TokenUpdate(BaseModel):
+    name: Optional[str] = None
+    scopes: Optional[list] = None
+    sites: Optional[list] = None
 
 
 # A connector works for a limited time; afterwards the user makes a new one.
@@ -73,7 +104,11 @@ async def list_tokens(request: Request, current_user: dict = Depends(get_current
     tokens = await db.mcp_tokens.find(
         {"user_id": current_user["id"]}, {"_id": 0, "token_hash": 0}
     ).sort("created_at", -1).to_list(MAX_TOKENS_PER_USER)
-    return {"tokens": tokens, "endpoint": f"{_public_base(request)}/api/mcp"}
+    for t in tokens:
+        t["scopes"] = token_scopes(t)
+        t["sites"] = t.get("sites") or []
+    return {"tokens": tokens, "endpoint": f"{_public_base(request)}/api/mcp",
+            "scopes": [{"id": k, "label": v} for k, v in SCOPES.items()]}
 
 
 @mcp_router.post("/tokens")
@@ -93,6 +128,8 @@ async def create_token(data: TokenCreate, request: Request, current_user: dict =
         "created_at": now.isoformat(),
         "expires_at": (now + timedelta(days=days)).isoformat(),
         "last_used_at": None,
+        "scopes": _clean_scopes(data.scopes),
+        "sites": await _clean_sites(current_user, data.sites),
     }
     await db.mcp_tokens.insert_one(dict(doc))
     base = _public_base(request)
@@ -134,6 +171,42 @@ async def mcp_activity(limit: int = 200, current_user: dict = Depends(get_curren
     return {"items": items}
 
 
+async def _clean_sites(user: dict, slugs) -> list:
+    if not slugs:
+        return []
+    mine = {s.get("slug") for s in await _sites_for(user)}
+    return [x for x in dict.fromkeys(slugs) if x in mine]
+
+
+@mcp_router.get("/sites")
+async def connector_sites(current_user: dict = Depends(get_current_user)):
+    """The sites a connector could be limited to (what you can reach yourself)."""
+    return {"sites": [{"slug": s.get("slug"), "name": s.get("name"), "role": s.get("role")}
+                      for s in sorted(await _sites_for(current_user), key=lambda x: (x.get("name") or "").lower())]}
+
+
+@mcp_router.put("/tokens/{token_id}")
+async def update_token(token_id: str, data: TokenUpdate, current_user: dict = Depends(get_current_user)):
+    """Change what a connector may do. Takes effect on the AI app's next request."""
+    doc = await db.mcp_tokens.find_one({"id": token_id, "user_id": current_user["id"]}, {"_id": 0, "token_hash": 0})
+    if not doc:
+        raise HTTPException(status_code=404, detail="Connector not found")
+    update = {}
+    if data.scopes is not None:
+        update["scopes"] = _clean_scopes(data.scopes)
+    if data.sites is not None:
+        update["sites"] = await _clean_sites(current_user, data.sites)
+    if data.name is not None and data.name.strip():
+        update["name"] = data.name.strip()[:60]
+    if update:
+        update["updated_at"] = datetime.now(timezone.utc).isoformat()
+        await db.mcp_tokens.update_one({"id": token_id}, {"$set": update})
+    doc.update(update)
+    doc["scopes"] = token_scopes(doc)
+    doc["sites"] = doc.get("sites") or []
+    return doc
+
+
 @mcp_router.delete("/tokens/{token_id}")
 async def delete_token(token_id: str, current_user: dict = Depends(get_current_user)):
     res = await db.mcp_tokens.delete_one({"id": token_id, "user_id": current_user["id"]})
@@ -172,16 +245,24 @@ async def _token_and_user(token: str):
 # ── Access helpers ───────────────────────────────────────────────────
 
 async def _sites_for(user: dict) -> list:
-    fields = {"_id": 0, "id": 1, "name": 1, "slug": 1, "site_type": 1, "enabled_features": 1}
-    if user.get("is_network_admin") or user.get("is_system_admin"):
-        sites = await db.main_sites.find({}, fields).to_list(500)
-        return [{**s, "role": "admin"} for s in sites]
-    access = await db.main_site_users.find({"user_id": user["id"]}, {"_id": 0}).to_list(500)
-    roles = {a["main_site_id"]: a.get("role", "viewer") for a in access}
-    if not roles:
-        return []
-    sites = await db.main_sites.find({"id": {"$in": list(roles)}}, fields).to_list(500)
-    return [{**s, "role": roles.get(s["id"], "viewer")} for s in sites]
+    """Sites the person can reach (same rule as the rest of Clara), limited to
+    the sites chosen on the connector when it is limited."""
+    from services.site_scope import admin_environment_ids, is_network_admin, site_roles
+    fields = {"_id": 0, "id": 1, "name": 1, "slug": 1, "site_type": 1, "enabled_features": 1, "environment_id": 1}
+    roles = await site_roles(user["id"])
+    if is_network_admin(user):
+        env_ids = await admin_environment_ids(user)
+        q = {} if env_ids is None else {"$or": [{"environment_id": {"$in": env_ids}}, {"id": {"$in": list(roles)}}]}
+        sites = await db.main_sites.find(q, fields).to_list(500)
+        in_scope = lambda s: env_ids is None or s.get("environment_id") in env_ids  # noqa: E731
+        out = [{**s, "role": "admin" if in_scope(s) else roles.get(s["id"], "viewer")} for s in sites]
+    else:
+        if not roles:
+            return []
+        sites = await db.main_sites.find({"id": {"$in": list(roles)}}, fields).to_list(500)
+        out = [{**s, "role": roles.get(s["id"]) or "viewer"} for s in sites]
+    limit = user.get("_mcp_sites") or []
+    return [s for s in out if s.get("slug") in limit] if limit else out
 
 
 async def _site(user: dict, ref: str) -> dict:
@@ -382,17 +463,90 @@ async def tool_publish_article(user: dict, args: dict) -> Any:
     }
 
 
+async def _article(site: dict, article_id) -> dict:
+    item = await db.content_items.find_one(
+        {"id": article_id, "main_site_id": site["id"], "deleted_at": {"$exists": False}})
+    if not item:
+        raise ToolError("Article not found on this site.")
+    return item
+
+
+async def tool_update_article(user: dict, args: dict) -> Any:
+    site = await _site(user, args.get("site"))
+    if site.get("role") not in EDIT_ROLES:
+        raise ToolError("Your role on this site can't change articles.")
+    item = await _article(site, args.get("id"))
+    if item.get("status") == "published" and "publish" not in args.get("_scopes", []):
+        raise ToolError("This article is live. Changing live articles needs the 'Publish' permission on this connector.")
+    update = {}
+    if args.get("title") is not None:
+        if not args["title"].strip():
+            raise ToolError("The title can't be empty.")
+        update["title"] = args["title"].strip()[:300]
+    if args.get("body") is not None:
+        update["body"] = _paragraphs(args["body"])
+    if args.get("excerpt") is not None:
+        update["excerpt"] = args["excerpt"].strip()[:600]
+    if args.get("image_url") is not None:
+        url = args["image_url"].strip()
+        if url and not re.match(r"^https://[^\s]+$", url):
+            raise ToolError("image_url must be an https:// link to the photo.")
+        fi = dict(item.get("featured_image") or {}) if url else {}
+        if url:
+            fi.update(url=url, photo_credit=(args.get("image_credit") or fi.get("photo_credit") or "").strip()[:200])
+        update["featured_image"] = fi or None
+    elif args.get("image_credit") is not None and isinstance(item.get("featured_image"), dict):
+        update["featured_image.photo_credit"] = args["image_credit"].strip()[:200]
+    if not update:
+        raise ToolError("Nothing to change: pass title, body, excerpt, image_url or image_credit.")
+    update.update(updated_at=datetime.now(timezone.utc).isoformat(), last_edited_by=user["id"], last_edited_via="mcp")
+    await db.content_items.update_one({"id": item["id"]}, {"$set": update})
+    return {"id": item["id"], "status": item.get("status"), "changed": [k.split(".")[0] for k in update
+                                                                      if k not in ("updated_at", "last_edited_by", "last_edited_via")]}
+
+
+async def tool_unpublish_article(user: dict, args: dict) -> Any:
+    site = await _site(user, args.get("site"))
+    if site.get("role") not in PUBLISH_ROLES:
+        raise ToolError("Only site admins and news admins can unpublish.")
+    item = await _article(site, args.get("id"))
+    if item.get("status") != "published":
+        return {"id": item["id"], "status": item.get("status"), "note": "It wasn't published."}
+    now = datetime.now(timezone.utc).isoformat()
+    await db.content_items.update_one({"id": item["id"]}, {"$set": {"status": "ready", "updated_at": now, "unpublished_at": now, "unpublished_by": user["id"]}})
+    return {"id": item["id"], "status": "ready", "note": "Taken offline; it's back in the library as ready."}
+
+
+async def tool_delete_article(user: dict, args: dict) -> Any:
+    site = await _site(user, args.get("site"))
+    if site.get("role") not in EDIT_ROLES:
+        raise ToolError("Your role on this site can't delete articles.")
+    item = await _article(site, args.get("id"))
+    if item.get("status") == "published" and "publish" not in args.get("_scopes", []):
+        raise ToolError("This article is live. Deleting live articles also needs the 'Publish' permission on this connector.")
+    now = datetime.now(timezone.utc).isoformat()
+    await db.content_items.update_one({"id": item["id"]}, {"$set": {
+        "deleted_at": now, "deleted_by": user["id"], "deleted_via": "mcp", "updated_at": now}})
+    wp = await db.content_item_publishes.count_documents({"content_item_id": item["id"]})
+    note = "Moved to the trash. It can be restored from Trash in Clara."
+    if wp:
+        note += " It was also posted to WordPress; remove it there in Clara if needed."
+    return {"id": item["id"], "title": item.get("title"), "status": "in_trash", "note": note}
+
+
 SITE_ARG = {"type": "string", "description": "Site slug from list_sites, e.g. 'grk'"}
 
 TOOLS = {
     "list_sites": {
         "fn": tool_list_sites,
+        "scope": "read",
         "description": "List the Clara sites you have access to, with your role on each.",
         "inputSchema": {"type": "object", "properties": {}},
         "readOnly": True,
     },
     "get_schedule": {
         "fn": tool_get_schedule,
+        "scope": "read",
         "description": "Shows on a site's schedule for a day, or a few days from that day.",
         "inputSchema": {
             "type": "object",
@@ -407,6 +561,7 @@ TOOLS = {
     },
     "search_content": {
         "fn": tool_search_content,
+        "scope": "read",
         "description": "Search articles in a site's content library, newest first.",
         "inputSchema": {
             "type": "object",
@@ -422,6 +577,7 @@ TOOLS = {
     },
     "get_article": {
         "fn": tool_get_article,
+        "scope": "read",
         "description": "Read one article from the content library, including its full text.",
         "inputSchema": {
             "type": "object",
@@ -432,6 +588,7 @@ TOOLS = {
     },
     "create_draft": {
         "fn": tool_create_draft,
+        "scope": "drafts",
         "description": "Save a new article as a draft in a site's content library. It is not published.",
         "inputSchema": {
             "type": "object",
@@ -447,8 +604,40 @@ TOOLS = {
         },
         "readOnly": False,
     },
+    "update_article": {
+        "fn": tool_update_article,
+        "description": "Change an existing article: title, text, intro and/or featured photo. Only pass what changes.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "site": SITE_ARG, "id": {"type": "string"},
+                "title": {"type": "string"}, "body": {"type": "string", "description": "Replaces the whole text"},
+                "excerpt": {"type": "string"}, "image_url": {"type": "string", "description": "https link, or empty to remove"},
+                "image_credit": {"type": "string"},
+            },
+            "required": ["site", "id"],
+        },
+        "readOnly": False,
+        "scope": "edit",
+    },
+    "unpublish_article": {
+        "fn": tool_unpublish_article,
+        "description": "Take a published article offline (it stays in the library). Only when the user asks.",
+        "inputSchema": {"type": "object", "properties": {"site": SITE_ARG, "id": {"type": "string"}}, "required": ["site", "id"]},
+        "readOnly": False,
+        "scope": "publish",
+    },
+    "delete_article": {
+        "fn": tool_delete_article,
+        "description": "Move an article to the trash (restorable in Clara). Only when the user asks to delete it.",
+        "inputSchema": {"type": "object", "properties": {"site": SITE_ARG, "id": {"type": "string"}}, "required": ["site", "id"]},
+        "readOnly": False,
+        "destructive": True,
+        "scope": "delete",
+    },
     "publish_article": {
         "fn": tool_publish_article,
+        "scope": "publish",
         "description": "Publish an article so it goes live on the site. Site admins and news admins only; "
                        "needs a featured image with a photo credit. Only when the user asks to publish.",
         "inputSchema": {
@@ -461,14 +650,16 @@ TOOLS = {
 }
 
 
-def _tool_list() -> list:
+def _tool_list(scopes=None) -> list:
     out = []
     for name, t in TOOLS.items():
+        if scopes is not None and t["scope"] not in scopes:
+            continue
         out.append({
             "name": name,
             "description": t["description"],
             "inputSchema": t["inputSchema"],
-            "annotations": {"readOnlyHint": t["readOnly"], "destructiveHint": False,
+            "annotations": {"readOnlyHint": t["readOnly"], "destructiveHint": bool(t.get("destructive")),
                             "openWorldHint": name == "publish_article"},
         })
     return out
@@ -553,16 +744,24 @@ async def _handle(user: dict, msg: dict, ctx: Optional[dict] = None) -> Optional
     elif method == "ping":
         result = {}
     elif method == "tools/list":
-        result = {"tools": _tool_list()}
+        result = {"tools": _tool_list(ctx.get("scopes"))}
     elif method == "tools/call":
         tool = TOOLS.get(params.get("name"))
         if not tool:
             return _error(id_, -32602, f"Unknown tool: {params.get('name')}")
+        scopes = ctx.get("scopes")
+        if scopes is not None and tool["scope"] not in scopes:
+            msg = (f"This Clara connector isn't allowed to do that ({SCOPES[tool['scope']].lower()}). "
+                   "The user can allow it in Clara under Profile → AI connectors.")
+            if ctx.get("token") is not None:
+                await _log_activity(user, ctx["token"], ctx.get("client") or ctx["token"].get("client") or "AI app",
+                                    params.get("name"), params.get("arguments") or {}, False, "Not allowed on this connector", 0, None)
+            return {"jsonrpc": "2.0", "id": id_, "result": {"content": [{"type": "text", "text": msg}], "isError": True}}
         started = datetime.now(timezone.utc)
         args = params.get("arguments") or {}
         data, err = None, ""
         try:
-            data = await tool["fn"](user, args)
+            data = await tool["fn"](ctx.get("site_user") or user, {**args, "_scopes": ctx.get("scopes") or list(SCOPES)})
             result = {
                 "content": [{"type": "text", "text": json.dumps(data, ensure_ascii=False, indent=1, default=str)}],
                 "isError": False,
@@ -599,7 +798,8 @@ async def _serve(request: Request, token: str):
     except Exception:
         return JSONResponse(status_code=400, content=_error(None, -32700, "Parse error"))
 
-    ctx = {"token": found[0], "agent": request.headers.get("user-agent", "")}
+    ctx = {"token": found[0], "agent": request.headers.get("user-agent", ""),
+           "scopes": token_scopes(found[0]), "site_user": {**user, "_mcp_sites": found[0].get("sites") or []}}
     if isinstance(body, list):
         replies = [r for r in [await _handle(user, m, ctx) for m in body] if r is not None]
         return JSONResponse(replies) if replies else Response(status_code=202)
