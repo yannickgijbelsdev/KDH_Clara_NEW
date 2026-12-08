@@ -107,8 +107,6 @@ const LoginPage = () => {
             return;
           }
         }
-        sessionStorage.setItem('show_login_wizard', 'true');
-        window.dispatchEvent(new Event('show-login-wizard'));
       }
     } catch (error) {
       let message = 'Connection error. Please try again.';

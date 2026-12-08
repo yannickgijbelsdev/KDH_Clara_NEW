@@ -20,7 +20,6 @@ import ClaraGuideOverlay from './components/ClaraGuideOverlay';
 import { TopLoaderProvider } from './components/TopLoader';
 import SessionWarningModal from './components/SessionWarningModal';
 import TwoFactorEnforcement from './components/TwoFactorEnforcement';
-import LoginWizard from './components/LoginWizard';
 import LoginPage from './pages/LoginPage';
 import DashboardLayout from './components/DashboardLayout';
 import MainSiteDashboardLayout from './components/MainSiteDashboardLayout';
@@ -349,7 +348,6 @@ function App() {
               <ClaraNavigationListener />
               <TwoFactorEnforcementWrapper />
               <ForcePasswordChangeModal />
-              <LoginWizardWrapper />
               <AppRoutes />
               <CallWidget />
               <SessionWarningModal />
@@ -407,64 +405,6 @@ const TwoFactorEnforcementWrapper = () => {
   );
 };
 
-const LoginWizardWrapper = () => {
-  const [showWizard, setShowWizard] = useState(false);
-  const [siteName, setSiteName] = useState('');
-  const { user, token } = useAuth();
-
-  useEffect(() => {
-    // Only show if the flag is set AND we haven't shown it already this session
-    const flag = sessionStorage.getItem('show_login_wizard');
-    const alreadyShown = sessionStorage.getItem('login_wizard_shown');
-    if (flag === 'true' && alreadyShown !== 'true') {
-      sessionStorage.removeItem('show_login_wizard');
-      sessionStorage.setItem('login_wizard_shown', 'true');
-      setShowWizard(true);
-    } else if (flag === 'true') {
-      sessionStorage.removeItem('show_login_wizard');
-    }
-  }, []);
-
-  // Listen for login wizard trigger
-  useEffect(() => {
-    const handler = () => {
-      const alreadyShown = sessionStorage.getItem('login_wizard_shown');
-      if (alreadyShown !== 'true') {
-        sessionStorage.setItem('login_wizard_shown', 'true');
-        setShowWizard(true);
-      }
-    };
-    window.addEventListener('show-login-wizard', handler);
-    return () => window.removeEventListener('show-login-wizard', handler);
-  }, []);
-
-  // Fetch user's main sites to determine button label
-  useEffect(() => {
-    if (!showWizard || !token) return;
-    const API = process.env.REACT_APP_BACKEND_URL;
-    fetch(`${API}/api/main-sites`, { headers: { Authorization: `Bearer ${token}` } })
-      .then(r => r.ok ? r.json() : [])
-      .then(sites => {
-        if (sites.length === 1) setSiteName(sites[0].name);
-        else setSiteName('');
-      })
-      .catch(() => setSiteName(''));
-  }, [showWizard, token]);
-
-  return (
-    <LoginWizard
-      open={showWizard}
-      onClose={() => {
-        setShowWizard(false);
-        // Signal that login wizard is done — scan widget can start
-        window.dispatchEvent(new Event('clara-login-complete'));
-      }}
-      siteName={siteName}
-      userName={user?.name || ''}
-      user={user}
-    />
-  );
-};
 
 
 const ClaraHealthScanWrapper = () => {

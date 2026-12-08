@@ -129,8 +129,6 @@ export const AuthProvider = ({ children }) => {
           applyToken(result.token, result.expires_at);
           applySessionExpiry(result.session_expires_at);
           setUser(result.user);
-          sessionStorage.setItem('show_login_wizard', 'true');
-          window.dispatchEvent(new Event('show-login-wizard'));
         }
         setLoading(false);
       }).catch(() => setLoading(false));
