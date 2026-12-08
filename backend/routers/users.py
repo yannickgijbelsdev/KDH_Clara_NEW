@@ -201,7 +201,7 @@ async def invite_user(
         user_id=current_user['id'],
         user_name=current_user.get('name'),
         user_email=current_user.get('email'),
-        team_id=current_user['team_id'],
+        team_id=current_user.get('team_id', ''),
         main_site_id=main_site_id,
         ip_address=get_client_ip(request),
         target_type="user",
@@ -218,7 +218,7 @@ async def invite_user(
         email=invite_data.email,
         name=invite_data.name,
         role=invite_data.role,
-        team_id=current_user['team_id'],
+        team_id=current_user.get('team_id', ''),
         created_at=now
     )
 
@@ -288,7 +288,7 @@ async def update_user_role(
         user_id=current_user['id'],
         user_name=current_user.get('name'),
         user_email=current_user.get('email'),
-        team_id=current_user['team_id'],
+        team_id=current_user.get('team_id', ''),
         ip_address=get_client_ip(request),
         target_type="user",
         target_id=user_id,
@@ -337,7 +337,7 @@ async def remove_user(
         user_id=current_user['id'],
         user_name=current_user.get('name'),
         user_email=current_user.get('email'),
-        team_id=current_user['team_id'],
+        team_id=current_user.get('team_id', ''),
         ip_address=get_client_ip(request),
         target_type="user",
         target_id=user_id,
@@ -396,7 +396,7 @@ async def update_user(
                 user_id=current_user['id'],
                 user_name=current_user.get('name'),
                 user_email=current_user.get('email'),
-                team_id=current_user['team_id'],
+                team_id=current_user.get('team_id', ''),
                 ip_address=get_client_ip(request),
                 target_type="user",
                 target_id=user_id,
@@ -444,7 +444,7 @@ async def reset_user_password(
         user_id=current_user['id'],
         user_name=current_user['name'],
         user_email=current_user['email'],
-        team_id=current_user['team_id'],
+        team_id=current_user.get('team_id', ''),
         ip_address=get_client_ip(request),
         target_type="user",
         target_id=user_id,
@@ -476,6 +476,34 @@ def _compress_avatar(content: bytes) -> tuple:
     return out.getvalue(), "image/jpeg", ".jpg"
 
 
+async def _avatar_target(request: Request, user_id: str, current_user: dict) -> dict:
+    """Whose photo may this person change?
+
+    Your own, always: it is one photo on your account, shown on every site.
+    Someone else's as a site admin of a site they belong to, or as network admin.
+    """
+    if user_id == current_user.get("id"):
+        return await db.users.find_one({"id": user_id})
+    if current_user.get("is_network_admin") or current_user.get("is_system_admin"):
+        user = await db.users.find_one({"id": user_id})
+        if not user:
+            raise HTTPException(status_code=404, detail="User not found")
+        return user
+    effective_role = await get_effective_role(request, current_user)
+    if effective_role != 'admin':
+        raise HTTPException(status_code=403, detail="Admin access required")
+    user = None
+    if current_user.get("team_id"):
+        user = await db.users.find_one({"id": user_id, "team_id": current_user["team_id"]})
+    main_site_id = await get_main_site_id_from_header(request)
+    if not user and main_site_id:
+        if await db.main_site_users.find_one({"user_id": user_id, "main_site_id": main_site_id}):
+            user = await db.users.find_one({"id": user_id})
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    return user
+
+
 @users_router.post("/{user_id}/avatar")
 async def upload_avatar(
     user_id: str,
@@ -483,30 +511,8 @@ async def upload_avatar(
     file: UploadFile = File(...),
     current_user: dict = Depends(get_current_user)
 ):
-    """Upload avatar for a user to S3 (admin only, supports site-specific admin)."""
-    # Check admin permission (global or site-specific)
-    effective_role = await get_effective_role(request, current_user)
-    if effective_role != 'admin':
-        raise HTTPException(status_code=403, detail="Admin access required")
-    
-    # Get main site context
-    main_site_id = await get_main_site_id_from_header(request)
-    
-    # Find user - try by team first, then by main site membership
-    user = await db.users.find_one(
-        {"id": user_id, "team_id": current_user['team_id']}
-    )
-    
-    if not user and main_site_id:
-        # Check if user belongs to this main site
-        site_user = await db.main_site_users.find_one({
-            "user_id": user_id, "main_site_id": main_site_id
-        })
-        if site_user:
-            user = await db.users.find_one({"id": user_id})
-    
-    if not user:
-        raise HTTPException(status_code=404, detail="User not found")
+    """Upload a profile photo (your own, or as admin someone else's). One photo per account, on every site."""
+    user = await _avatar_target(request, user_id, current_user)
     
     # Validate file type
     content_type = file.content_type or mimetypes.guess_type(file.filename)[0]
@@ -588,9 +594,10 @@ async def upload_avatar(
         "size": len(content)
     }
     
+    # Also the flat avatar_url older code reads, so every site shows the new photo.
     await db.users.update_one(
         {"id": user_id},
-        {"$set": {"avatar": avatar_data}}
+        {"$set": {"avatar": avatar_data, "avatar_url": s3_url}}
     )
     
     # Log the action
@@ -600,7 +607,7 @@ async def upload_avatar(
         user_id=current_user['id'],
         user_name=current_user['name'],
         user_email=current_user['email'],
-        team_id=current_user['team_id'],
+        team_id=current_user.get('team_id', ''),
         ip_address=get_client_ip(request),
         target_type="user",
         target_id=user_id,
@@ -617,26 +624,8 @@ async def delete_avatar(
     current_user: dict = Depends(get_current_user)
 ):
     """Delete avatar for a user (admin only, supports site-specific admin)."""
-    effective_role = await get_effective_role(request, current_user)
-    if effective_role != 'admin':
-        raise HTTPException(status_code=403, detail="Admin access required")
-    
-    main_site_id = await get_main_site_id_from_header(request)
-    
-    user = await db.users.find_one(
-        {"id": user_id, "team_id": current_user['team_id']}
-    )
-    
-    if not user and main_site_id:
-        site_user = await db.main_site_users.find_one({
-            "user_id": user_id, "main_site_id": main_site_id
-        })
-        if site_user:
-            user = await db.users.find_one({"id": user_id})
-    
-    if not user:
-        raise HTTPException(status_code=404, detail="User not found")
-    
+    user = await _avatar_target(request, user_id, current_user)
+
     if user.get('avatar'):
         storage_key = user['avatar'].get('file_key', '')
         if storage_key.startswith("avatars/") and is_s3_configured():
@@ -651,7 +640,7 @@ async def delete_avatar(
     
     await db.users.update_one(
         {"id": user_id},
-        {"$unset": {"avatar": ""}}
+        {"$unset": {"avatar": "", "avatar_url": ""}}
     )
     
     # Log the action
@@ -661,7 +650,7 @@ async def delete_avatar(
         user_id=current_user['id'],
         user_name=current_user['name'],
         user_email=current_user['email'],
-        team_id=current_user['team_id'],
+        team_id=current_user.get('team_id', ''),
         ip_address=get_client_ip(request),
         target_type="user",
         target_id=user_id,
