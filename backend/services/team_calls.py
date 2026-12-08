@@ -116,6 +116,8 @@ async def availability_detail(user_id: str, caller_id: Optional[str] = None) -> 
         return {"status": "offline", "since": last_seen, "callable": False}
     if status == "focus":
         allowed = bool(caller_id) and caller_id in ((doc.get("focus") or {}).get("allow_people") or [])
+        if not allowed and caller_id:
+            allowed = await inbox.support_gets_through(user_id, "call", caller_id)
         return {"status": "focus", "since": doc.get("status_since"), "until": (doc.get("focus") or {}).get("until"), "callable": allowed}
     # Signed in, but no mouse or keyboard for a while (grey); calls still ring.
     idle = await db.user_presence.find_one({"user_id": user_id}, {"_id": 0, "idle_since": 1})

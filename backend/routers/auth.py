@@ -398,6 +398,12 @@ async def logout(request: Request, response: Response):
     session = await db.sessions.find_one({"id": session_id}, {"_id": 0})
     await end_session(session_id, "logout")
     if session:
+        try:
+            from services.support_queue import sign_out_on_logout
+            await sign_out_on_logout(session.get("user_id"))
+        except Exception:
+            pass
+    if session:
         await log_action(
             action="Logout",
             category="auth",

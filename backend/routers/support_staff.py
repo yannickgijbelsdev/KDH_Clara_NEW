@@ -93,6 +93,7 @@ class QueuePatch(BaseModel):
     signed_in: Optional[bool] = None
     email: Optional[bool] = None
     in_app: Optional[bool] = None
+    on_duty: Optional[bool] = None  # stay in the queue after signing out of Clara
 
 
 @support_staff_router.put("/me")

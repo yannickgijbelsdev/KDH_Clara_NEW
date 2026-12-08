@@ -157,6 +157,17 @@ export default function SupportQueueBar() {
               <KoodhMark className="w-3.5 h-3.5" />Koodh Support Queue
             </button>
             <span className="shrink-0 font-mono text-[13px] font-semibold text-zinc-800 tabular-nums" title="Time signed in to the queue" data-testid="support-queue-bar-timer">{since}</span>
+            <button
+              type="button"
+              onClick={() => setQueueSignedIn({ on_duty: !data.queue.on_duty }).then((q) => toast.success(q.on_duty ? 'On duty: you stay in the queue when you sign out' : 'Off duty: signing out of Clara takes you out of the queue')).catch(() => toast.error('Could not change this'))}
+              className={`shrink-0 h-8 px-3 rounded-full text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${data.queue.on_duty ? 'bg-[#004cb4] text-white' : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200'}`}
+              title={data.queue.on_duty ? 'On duty: you stay in the queue after signing out of Clara' : 'Not on duty: signing out of Clara also takes you out of the queue'}
+              aria-pressed={!!data.queue.on_duty}
+              data-testid="support-queue-on-duty"
+            >
+              <span className={`w-1.5 h-1.5 rounded-full ${data.queue.on_duty ? 'bg-white' : 'bg-zinc-400'}`} />
+              On duty
+            </button>
             {!collapsed && (
               <>
                 <button type="button" onClick={() => setList((v) => !v)} className={`shrink-0 h-8 px-3 rounded-full text-xs font-medium inline-flex items-center gap-1.5 ${waiting ? 'bg-rose-100 text-rose-700' : 'bg-zinc-100 text-zinc-700'} hover:brightness-95`} data-testid="support-queue-bar-tickets">

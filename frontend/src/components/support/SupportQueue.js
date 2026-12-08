@@ -154,6 +154,7 @@ export default function SupportQueueButton() {
     try {
       await setQueueSignedIn(patch);
       if (patch.signed_in !== undefined) toast.success(patch.signed_in ? 'Signed in to the Support Queue' : 'Signed out of the Support Queue');
+      if (patch.on_duty !== undefined) toast.success(patch.on_duty ? "On duty: you stay in the queue when you sign out" : 'Off duty: signing out of Clara takes you out of the queue');
     } catch { refreshSupportQueue(); }
   };
 
@@ -190,7 +191,7 @@ export default function SupportQueueButton() {
           <span className="w-10 h-10 rounded-2xl bg-[#004cb4]/10 flex items-center justify-center"><KoodhMark className="w-6 h-6" /></span>
           <div className="flex-1 min-w-0">
             <p className="text-sm font-semibold text-zinc-900">Koodh Support</p>
-            <p className={`text-[11px] ${q.signed_in ? 'text-emerald-600' : 'text-zinc-400'}`}>{q.signed_in ? 'Signed in to Support Queue' : 'Signed out of Support Queue'}</p>
+            <p className={`text-[11px] ${q.signed_in ? 'text-emerald-600' : 'text-zinc-400'}`}>{q.signed_in ? 'Signed in to Support Queue' : 'Signed out of Support Queue'}{q.on_duty ? ' · On duty' : ''}</p>
           </div>
           <Switch checked={q.signed_in} onCheckedChange={(v) => update({ signed_in: v })} data-testid="queue-signed-in" />
         </div>
@@ -217,6 +218,7 @@ export default function SupportQueueButton() {
               <div className="divide-y divide-zinc-100">
                 <Row title="In Clara" hint="Notifications and sound for new tickets and replies" checked={q.in_app} onChange={(v) => update({ in_app: v })} testid="queue-in-app" />
                 <Row title="By email" hint="A mail for every new ticket and reply" checked={q.email} onChange={(v) => update({ email: v })} testid="queue-email" />
+                <Row title="On duty" hint="Stay in the queue when you sign out of Clara" checked={!!q.on_duty} onChange={(v) => update({ on_duty: v })} testid="queue-on-duty" />
               </div>
               {!q.signed_in && <p className="mt-2 text-[11px] text-amber-700">You won't get tickets while you're signed out of the queue.</p>}
               {data.colleagues?.length > 0 && (

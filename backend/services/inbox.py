@@ -132,8 +132,23 @@ async def receives_live(user_id: str, kind: str = "system", severity: str = "inf
     if status == "focus":
         if _focus_expired(doc):
             return True
+        if await support_gets_through(user_id, kind, actor_id):
+            return True
         return focus_lets_through(doc.get("focus") or {}, kind, severity, actor_id)
     return status == "online"
+
+
+SUPPORT_KINDS = ("ticket", "security", "backup")
+
+
+async def support_gets_through(user_id: str, kind: str = "", actor_id: Optional[str] = None) -> bool:
+    """In focus, Koodh Support Staff still get everything from Koodh Support:
+    tickets, security and backup alerts, and messages or calls from support
+    colleagues. Other statuses (away, do not disturb) are left alone."""
+    from services.support_queue import is_staff
+    if not await is_staff(user_id):
+        return False
+    return kind in SUPPORT_KINDS or await is_staff(actor_id)
 
 
 async def notify(
