@@ -80,6 +80,54 @@ async def log_text_change(db, station: str, new_text: str, item_type: str, reaso
             logger.error(f"Failed to log RDS history: {e}")
 
 
+# Last logged text per named output, so rotation back and forth between the
+# same items doesn't flood the history.
+_last_output_text = {}
+OUTPUT_HISTORY_KEEP = 200
+
+
+async def log_output_change(db, output_config: dict, new_text: str, item_type: str, reason: str = None):
+    """Record a text change on a named output (streaming, dab, fm, ...).
+
+    Custom texts are skipped, like on the station history: they rotate every
+    few seconds and would push the real changes out.
+    """
+    output_id = output_config.get("id")
+    if not output_id or not new_text or item_type == "custom_text":
+        return
+    if output_id not in _last_output_text:
+        last = await db.rds_named_output_history.find(
+            {"output_id": output_id}, {"_id": 0, "text": 1}
+        ).sort("timestamp", -1).limit(1).to_list(1)
+        _last_output_text[output_id] = last[0]["text"] if last else ""
+    if _last_output_text[output_id] == new_text:
+        return
+    _last_output_text[output_id] = new_text
+
+    now_dt = datetime.now(BRUSSELS_TZ)
+    try:
+        await db.rds_named_output_history.insert_one({
+            "id": str(uuid.uuid4()),
+            "output_id": output_id,
+            "slug": output_config.get("slug"),
+            "name": output_config.get("name"),
+            "station": output_config.get("station"),
+            "text": new_text,
+            "item_type": item_type,
+            "reason": reason,
+            "timestamp": now_dt.isoformat(),
+            "timestamp_formatted": now_dt.strftime("%H:%M:%S"),
+        })
+        count = await db.rds_named_output_history.count_documents({"output_id": output_id})
+        if count > OUTPUT_HISTORY_KEEP:
+            oldest = await db.rds_named_output_history.find(
+                {"output_id": output_id}, {"_id": 0, "id": 1}
+            ).sort("timestamp", 1).limit(count - OUTPUT_HISTORY_KEEP).to_list(count - OUTPUT_HISTORY_KEEP)
+            await db.rds_named_output_history.delete_many({"id": {"$in": [o["id"] for o in oldest]}})
+    except Exception as e:
+        logger.error(f"Failed to log RDS output history: {e}")
+
+
 async def get_now_playing_station_for(db, station: str) -> str:
     """Determine which station's now playing data to use.
     
@@ -717,6 +765,7 @@ async def process_named_output(db, output_config: dict):
             upsert=True
         )
         
+        await log_output_change(db, output_config, active_scheduled["text"], "scheduled_text", "Scheduled text")
         logger.debug(f"RDS Output [{output_config.get('slug')}]: Scheduled text: '{active_scheduled['text'][:30]}...'")
         return
     
@@ -756,6 +805,7 @@ async def process_named_output(db, output_config: dict):
                     }},
                     upsert=True
                 )
+                await log_output_change(db, output_config, fresh_text, old_item_type or "show_name", "Refreshed")
                 logger.info(f"RDS Output [{output_config.get('slug')}]: Refreshed stale output '{old_text[:40]}' -> '{fresh_text[:40]}'")
         return
     
@@ -852,6 +902,7 @@ async def process_named_output(db, output_config: dict):
             upsert=True
         )
         
+        await log_output_change(db, output_config, current_text, current_item.get("type"))
         logger.debug(f"RDS Output [{output_config.get('slug')}]: '{current_text}' (next in {duration}s)")
 
 

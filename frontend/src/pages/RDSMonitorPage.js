@@ -178,6 +178,119 @@ const Fact = ({ label, aside, children, testId }) => (
 );
 
 // Moved outside parent — React can now properly memo & diff
+// One named output (streaming, DAB+, FM, ...) with what it sends now and its own history.
+const OutputCard = ({ output, now }) => {
+  const [open, setOpen] = useState(false);
+  const [full, setFull] = useState(null);
+  const [loadingFull, setLoadingFull] = useState(false);
+  const history = full || output.history || [];
+  const shown = open ? history : history.slice(0, 3);
+  const nextAt = output.next_change_at ? new Date(output.next_change_at).getTime() : null;
+  const nextIn = nextAt && !isNaN(nextAt) ? Math.max(0, Math.floor((nextAt - now) / 1000)) : null;
+
+  const loadAll = async () => {
+    setLoadingFull(true);
+    try {
+      const r = await axios.get(`${API}/rds-builder/monitor/outputs/${output.id}/history`, { params: { limit: 200 } });
+      setFull(r.data || []);
+      setOpen(true);
+    } catch (e) {
+      console.error('Output history failed:', e);
+    } finally {
+      setLoadingFull(false);
+    }
+  };
+
+  return (
+    <div className="clara-card overflow-hidden flex flex-col" data-testid={`rds-output-${output.slug}`}>
+      <div className="px-5 pt-4 pb-3 border-b border-zinc-100">
+        <div className="flex items-center gap-2">
+          <p className="text-[14px] font-semibold text-zinc-900 truncate">{output.name}</p>
+          <span className="inline-flex h-5 px-2 items-center rounded-full bg-zinc-100 text-[10.5px] font-semibold tracking-wide text-zinc-500">/{output.slug}</span>
+          <span className="ml-auto">
+            {output.enabled ? (
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-emerald-600">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />Active
+              </span>
+            ) : (
+              <span className="text-[11px] font-medium text-zinc-400">Disabled</span>
+            )}
+          </span>
+        </div>
+        <div className="mt-2 flex items-center gap-2 text-[10.5px] uppercase tracking-[0.14em] text-zinc-400">
+          <span>{getItemTypeLabel(output.current_item_type) || '—'}</span>
+          {output.scheduled_text_active && <span className="text-amber-600">· Scheduled text</span>}
+          {output.enabled && nextIn !== null && (
+            <span className="ml-auto normal-case tracking-normal tabular-nums">next in {formatCountdown(nextIn)}</span>
+          )}
+        </div>
+        <p key={output.current_text} className="rds-text-in mt-1 font-mono text-[17px] font-semibold text-zinc-900 truncate" data-testid={`rds-output-${output.slug}-text`}>
+          {output.current_text || '-'}
+        </p>
+      </div>
+      {history.length > 0 ? (
+        <>
+          <ul className="divide-y divide-zinc-100" data-testid={`rds-output-${output.slug}-history`}>
+            {shown.map((h, i) => (
+              <li key={h.id || i} className="flex items-center gap-3 px-5 py-2 text-[13px]">
+                <span className="w-14 shrink-0 text-xs text-zinc-400 tabular-nums">{h.timestamp_formatted}</span>
+                <span className="min-w-0 flex-1 truncate text-zinc-800">{h.text}</span>
+                <span className="shrink-0 text-[11px] text-zinc-400">{getItemTypeLabel(h.item_type)}</span>
+              </li>
+            ))}
+          </ul>
+          <div className="mt-auto flex items-center gap-1 px-3 py-2 border-t border-zinc-100">
+            {history.length > 3 && (
+              <button type="button" onClick={() => setOpen(!open)} className="h-7 px-3 rounded-full text-[12px] font-medium text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100">
+                {open ? 'Show less' : `Show ${history.length - 3} more`}
+              </button>
+            )}
+            {!full && (
+              <button type="button" onClick={loadAll} disabled={loadingFull} className="h-7 px-3 rounded-full text-[12px] font-medium text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100 disabled:opacity-50">
+                {loadingFull ? 'Loading…' : 'Full history'}
+              </button>
+            )}
+          </div>
+        </>
+      ) : (
+        <p className="px-5 py-4 text-[13px] text-zinc-400">No changes yet.</p>
+      )}
+    </div>
+  );
+};
+
+const OutputsSection = ({ stationList, monitorData }) => {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+  const groups = stationList
+    .map((st) => ({ ...st, outputs: monitorData?.stations?.[st.code]?.outputs || [] }))
+    .filter((g) => g.outputs.length > 0);
+  if (groups.length === 0) return null;
+  return (
+    <section data-testid="rds-outputs">
+      <div className="flex items-baseline gap-2 mb-3 px-1">
+        <h2 className="text-[15px] font-semibold text-zinc-900">Outputs</h2>
+        <span className="text-xs text-zinc-400 tabular-nums">{groups.reduce((n, g) => n + g.outputs.length, 0)}</span>
+      </div>
+      <div className="space-y-5">
+        {groups.map((g) => (
+          <div key={g.code}>
+            {groups.length > 1 && (
+              <p className="mb-2 px-1 text-[11px] font-medium uppercase tracking-wider text-zinc-400">{g.name}</p>
+            )}
+            <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 gap-4">
+              {g.outputs.map((o) => <OutputCard key={o.id} output={o} now={now} />)}
+            </div>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+};
+
 const StationCard = memo(({ station, data, stationName, staleCountdown, showEndCountdown, scheduledTextCountdown, autoFixIn, fixing }) => {
   const isLive = data?.live_show?.title;
   const calendarLive = data?.calendar_live_show;
@@ -588,6 +701,9 @@ const RDSMonitorPage = () => {
 
   const hasStaleCache = monitorData?.stations && Object.values(monitorData.stations).some(s => s?.cache_stale);
   const history = (monitorData?.history || []).filter((h) => h.item_type !== 'custom_text');
+  const stationList = stations.length > 0
+    ? stations
+    : Object.keys(monitorData?.stations || {}).map(code => ({ code, name: code.toUpperCase() }));
 
   return (
     <div>
@@ -635,10 +751,7 @@ const RDSMonitorPage = () => {
 
         {/* Station Cards */}
         <div className={`grid grid-cols-1 ${stations.length > 1 ? 'xl:grid-cols-2' : 'max-w-3xl'} gap-5`}>
-          {(stations.length > 0
-            ? stations
-            : Object.keys(monitorData?.stations || {}).map(code => ({ code, name: code.toUpperCase() }))
-          ).map((st) => (
+          {stationList.map((st) => (
             <StationCard
               key={st.code}
               station={st.code}
@@ -652,6 +765,9 @@ const RDSMonitorPage = () => {
             />
           ))}
         </div>
+
+        {/* Named outputs, each with its own history */}
+        <OutputsSection stationList={stationList} monitorData={monitorData} />
 
         {/* History */}
         <section>

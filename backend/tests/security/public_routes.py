@@ -24,6 +24,7 @@ PUBLIC_ROUTES = {
     # RDS feeds read by encoders, players and screens (no personal data)
     "/api/rds-builder/monitor",
     "/api/rds-builder/monitor/history",
+    "/api/rds-builder/monitor/outputs/{output_id}/history",
     "/api/rds-builder/output/{station}",
     "/api/rds-builder/output/{station}.json",
     "/api/rds-builder/output/{station}.txt",

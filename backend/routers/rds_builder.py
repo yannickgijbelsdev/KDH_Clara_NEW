@@ -520,6 +520,8 @@ async def run_force_refresh():
 # Simple in-memory cache for monitor endpoint (5 second TTL)
 _monitor_cache = {"data": None, "timestamp": None}
 MONITOR_CACHE_TTL_SECONDS = 5
+OUTPUT_MONITOR_HISTORY = 15
+OUTPUT_HISTORY_MAX = 200
 
 
 @rds_builder_router.get("/monitor")
@@ -748,6 +750,37 @@ async def get_rds_monitor_data(stations: str = None):
         else:
             stations_data[station]["cache_stale"] = False
     
+    # Named outputs (streaming, dab, fm, ...) per station, each with its own history
+    named = await db.rds_outputs.find(
+        {"station": {"$in": query_stations}},
+        {"_id": 0, "id": 1, "name": 1, "slug": 1, "station": 1, "enabled": 1}
+    ).sort("name", 1).to_list(200)
+    for station in query_stations:
+        stations_data[station]["outputs"] = []
+    for cfg in named:
+        state = await db.rds_output_states.find_one(
+            {"output_id": cfg.get("id")},
+            {"_id": 0, "current_text": 1, "current_item_type": 1, "next_change_at": 1,
+             "updated_at": 1, "scheduled_text_active": 1}
+        ) or {}
+        out_history = await db.rds_named_output_history.find(
+            {"output_id": cfg.get("id")},
+            {"_id": 0, "id": 1, "text": 1, "item_type": 1, "reason": 1,
+             "timestamp": 1, "timestamp_formatted": 1}
+        ).sort("timestamp", -1).limit(OUTPUT_MONITOR_HISTORY).to_list(OUTPUT_MONITOR_HISTORY)
+        stations_data.setdefault(cfg["station"], {}).setdefault("outputs", []).append({
+            "id": cfg.get("id"),
+            "name": cfg.get("name") or cfg.get("slug"),
+            "slug": cfg.get("slug"),
+            "enabled": cfg.get("enabled", True),
+            "current_text": state.get("current_text", ""),
+            "current_item_type": state.get("current_item_type"),
+            "next_change_at": state.get("next_change_at"),
+            "updated_at": state.get("updated_at"),
+            "scheduled_text_active": bool(state.get("scheduled_text_active")),
+            "history": out_history,
+        })
+
     # Build response
     response_data = {
         "timestamp": now_brussels_dt.isoformat(),
@@ -766,6 +799,17 @@ async def get_rds_monitor_data(stations: str = None):
     _monitor_cache["cache_key"] = cache_key
     
     return response_data
+
+
+@rds_builder_router.get("/monitor/outputs/{output_id}/history")
+async def get_named_output_history(output_id: str, limit: int = 100):
+    """Public, like the monitor: the change history of one named output."""
+    limit = max(1, min(limit, OUTPUT_HISTORY_MAX))
+    return await db.rds_named_output_history.find(
+        {"output_id": output_id},
+        {"_id": 0, "id": 1, "text": 1, "item_type": 1, "reason": 1,
+         "timestamp": 1, "timestamp_formatted": 1}
+    ).sort("timestamp", -1).limit(limit).to_list(limit)
 
 
 @rds_builder_router.get("/monitor/history")
