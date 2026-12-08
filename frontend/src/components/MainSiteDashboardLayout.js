@@ -1,6 +1,6 @@
 /* eslint-disable */
-import { useState, useEffect, useCallback, useRef } from 'react';
-import { ShellSkeleton } from './shell/LoadingSkeleton';
+import { Suspense, useState, useEffect, useCallback, useRef } from 'react';
+import LoadingSkeleton, { ShellSkeleton } from './shell/LoadingSkeleton';
 import { Outlet, NavLink, useNavigate, useLocation, useParams } from 'react-router-dom';
 import axios from 'axios';
 import { motion, AnimatePresence, LayoutGroup } from 'framer-motion';
@@ -1586,18 +1586,18 @@ const MainSiteDashboardContent = () => {
               <LicenseBlockedOverlay siteName={mainSite?.name} />
             </CanvasPanel>
           ) : isDashboardHome ? (
-            <Outlet />
+            <Suspense fallback={<LoadingSkeleton variant="page" />}><Outlet /></Suspense>
           ) : isEnterpriseAssistant ? (
             <div className="absolute inset-3 rounded-[20px] overflow-hidden">
-              <Outlet />
+              <Suspense fallback={<LoadingSkeleton variant="page" />}><Outlet /></Suspense>
             </div>
           ) : (
             <CanvasPanel position="main" scrollable bare testId="main-content-panel">
               <div key={location.pathname} className="clara-page-in h-full">
                 {isInSiteContext && currentSite ? (
-                  <Outlet context={{ siteTab, setSiteTab, currentSite, fetchCurrentSite }} />
+                  <Suspense fallback={<LoadingSkeleton variant="page" />}><Outlet context={{ siteTab, setSiteTab, currentSite, fetchCurrentSite }} /></Suspense>
                 ) : (
-                  <Outlet />
+                  <Suspense fallback={<LoadingSkeleton variant="page" />}><Outlet /></Suspense>
                 )}
               </div>
             </CanvasPanel>

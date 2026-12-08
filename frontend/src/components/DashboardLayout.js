@@ -1,5 +1,6 @@
 /* eslint-disable */
-import { useState, useEffect, useCallback } from 'react';
+import { Suspense, useState, useEffect, useCallback } from 'react';
+import LoadingSkeleton from './shell/LoadingSkeleton';
 import { Outlet, NavLink, useNavigate, useLocation, useParams } from 'react-router-dom';
 import axios from 'axios';
 import { useAuth } from '../context/AuthContext';
@@ -979,9 +980,9 @@ const DashboardLayout = () => {
           
           <div className="p-4 sm:p-6 lg:p-8">
             {isInSiteContext && currentSite ? (
-              <Outlet context={{ siteTab, setSiteTab, currentSite, fetchCurrentSite }} />
+              <Suspense fallback={<LoadingSkeleton variant="page" />}><Outlet context={{ siteTab, setSiteTab, currentSite, fetchCurrentSite }} /></Suspense>
             ) : (
-              <Outlet />
+              <Suspense fallback={<LoadingSkeleton variant="page" />}><Outlet /></Suspense>
             )}
           </div>
         </main>

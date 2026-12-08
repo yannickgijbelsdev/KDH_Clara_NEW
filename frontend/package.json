@@ -78,7 +78,8 @@
   "scripts": {
     "start": "craco start",
     "build": "craco build",
-    "test": "craco test"
+    "test": "craco test",
+    "postbuild": "node scripts/compress-build.js"
   },
   "browserslist": {
     "production": [

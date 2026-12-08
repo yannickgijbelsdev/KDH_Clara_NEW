@@ -1,6 +1,6 @@
 /* eslint-disable */
 import { BrowserRouter, Routes, Route, Navigate, useNavigate } from 'react-router-dom';
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { MainSiteProvider, useMainSite } from './context/MainSiteContext';
 import { Toaster } from './components/ui/sonner';
@@ -24,59 +24,62 @@ import LoginWizard from './components/LoginWizard';
 import LoginPage from './pages/LoginPage';
 import DashboardLayout from './components/DashboardLayout';
 import MainSiteDashboardLayout from './components/MainSiteDashboardLayout';
-import DashboardHome from './pages/DashboardHome';
-import NetworkDashboard from './pages/Network/NetworkDashboard';
-import MainSiteSelector from './pages/Network/MainSiteSelector';
-import ApiExplorerPage from './pages/Network/ApiExplorerPage';
-import ShowsPage from './pages/ShowsPage';
-import ShowDetailPage from './pages/ShowDetailPage';
-import CalendarPage from './pages/CalendarPage';
-import TeamSettingsPage from './pages/TeamSettingsPage';
-import ContentLibraryPage from './pages/ContentLibraryPage';
-import ContentDetailPage from './pages/ContentDetailPage';
-import ContentCalendarPage from './pages/ContentCalendarPage';
-import SocialChannelsPage from './pages/SocialChannelsPage';
-import WordPressSettingsPage from './pages/WordPressSettingsPage';
-import ChatPage from './pages/ChatPage';
-import MediaLibraryPage from './pages/MediaLibraryPage';
-import ShowManagementPage from './pages/ShowManagementPage';
-import LogsPage from './pages/LogsPage';
-import AdminApprovalPage from './pages/AdminApprovalPage';
-import TrashPage from './pages/TrashPage';
-import PersonalSettingsPage from './pages/PersonalSettingsPage';
 import { fetchSubdomainConfig, buildLoginRedirectUrl } from './services/subdomainAuth';
-import RDSPage from './pages/RDSPage';
-import ClaraFlowsPage from './pages/ClaraFlowsPage';
-import VideoEndpointsPage from './pages/VideoEndpointsPage';
-import RoomBookingsPage from './pages/RoomBookingsPage';
-import RDSMonitorPage from './pages/RDSMonitorPage';
-import SitesListPage from './pages/Sites/SitesListPage';
-import SiteDashboard from './pages/Sites/SiteDashboard';
-import PublicSitePage from './pages/Sites/PublicSitePage';
-import StatisticsPage from './pages/Network/StatisticsPage';
-import BackupManagementPage from './pages/Network/BackupManagementPage';
-import NotificationBroadcast from './pages/Network/NotificationBroadcast';
-import CallPage from './pages/CallPage';
-import PublicCallPage from './pages/PublicCallPage';
 import { JourneyProvider } from './context/JourneyContext';
 import { CallProvider } from './context/CallContext';
-import ZeroTierPage from './pages/ZeroTierPage';
-import RadioplayerPage from './pages/RadioplayerPage';
-import XmlDashboard from './pages/Server/XmlDashboard';
-import XmlUpload from './pages/Server/XmlUpload';
-import XmlDetails from './pages/Server/XmlDetails';
-import ApiKeysPage from './pages/Server/ApiKeysPage';
-import WpSecurityPage from './pages/Security/WpSecurityPage';
-import TaskBoardsPage from './pages/Tasks/TaskBoardsPage';
-import CanvaDirectorPage from './pages/CanvaDirectorPage';
-import EnterpriseAssistantPage from './pages/EnterpriseAssistantPage';
-import ApiEndpointsPage from './pages/ApiEndpointsPage';
 import CallWidget from './components/Call/CallWidget';
 import ForcePasswordChangeModal from './components/Auth/ForcePasswordChangeModal';
 import { useSubdomainRouter } from './hooks/useSubdomainRouter';
 import './App.css';
 import { AppErrorBoundary } from './components/AppErrorBoundary';
 import { AppLoadingScreen } from './components/AppLoadingScreen';
+import { ShellSkeleton } from './components/shell/LoadingSkeleton';
+
+// Pages load when they are opened, not all at once with the app.
+const DashboardHome = lazy(() => import('./pages/DashboardHome'));
+const NetworkDashboard = lazy(() => import('./pages/Network/NetworkDashboard'));
+const MainSiteSelector = lazy(() => import('./pages/Network/MainSiteSelector'));
+const ApiExplorerPage = lazy(() => import('./pages/Network/ApiExplorerPage'));
+const ShowsPage = lazy(() => import('./pages/ShowsPage'));
+const ShowDetailPage = lazy(() => import('./pages/ShowDetailPage'));
+const CalendarPage = lazy(() => import('./pages/CalendarPage'));
+const TeamSettingsPage = lazy(() => import('./pages/TeamSettingsPage'));
+const ContentLibraryPage = lazy(() => import('./pages/ContentLibraryPage'));
+const ContentDetailPage = lazy(() => import('./pages/ContentDetailPage'));
+const ContentCalendarPage = lazy(() => import('./pages/ContentCalendarPage'));
+const SocialChannelsPage = lazy(() => import('./pages/SocialChannelsPage'));
+const WordPressSettingsPage = lazy(() => import('./pages/WordPressSettingsPage'));
+const ChatPage = lazy(() => import('./pages/ChatPage'));
+const MediaLibraryPage = lazy(() => import('./pages/MediaLibraryPage'));
+const ShowManagementPage = lazy(() => import('./pages/ShowManagementPage'));
+const LogsPage = lazy(() => import('./pages/LogsPage'));
+const AdminApprovalPage = lazy(() => import('./pages/AdminApprovalPage'));
+const TrashPage = lazy(() => import('./pages/TrashPage'));
+const PersonalSettingsPage = lazy(() => import('./pages/PersonalSettingsPage'));
+const RDSPage = lazy(() => import('./pages/RDSPage'));
+const ClaraFlowsPage = lazy(() => import('./pages/ClaraFlowsPage'));
+const VideoEndpointsPage = lazy(() => import('./pages/VideoEndpointsPage'));
+const RoomBookingsPage = lazy(() => import('./pages/RoomBookingsPage'));
+const RDSMonitorPage = lazy(() => import('./pages/RDSMonitorPage'));
+const SitesListPage = lazy(() => import('./pages/Sites/SitesListPage'));
+const SiteDashboard = lazy(() => import('./pages/Sites/SiteDashboard'));
+const PublicSitePage = lazy(() => import('./pages/Sites/PublicSitePage'));
+const StatisticsPage = lazy(() => import('./pages/Network/StatisticsPage'));
+const BackupManagementPage = lazy(() => import('./pages/Network/BackupManagementPage'));
+const NotificationBroadcast = lazy(() => import('./pages/Network/NotificationBroadcast'));
+const CallPage = lazy(() => import('./pages/CallPage'));
+const PublicCallPage = lazy(() => import('./pages/PublicCallPage'));
+const ZeroTierPage = lazy(() => import('./pages/ZeroTierPage'));
+const RadioplayerPage = lazy(() => import('./pages/RadioplayerPage'));
+const XmlDashboard = lazy(() => import('./pages/Server/XmlDashboard'));
+const XmlUpload = lazy(() => import('./pages/Server/XmlUpload'));
+const XmlDetails = lazy(() => import('./pages/Server/XmlDetails'));
+const ApiKeysPage = lazy(() => import('./pages/Server/ApiKeysPage'));
+const WpSecurityPage = lazy(() => import('./pages/Security/WpSecurityPage'));
+const TaskBoardsPage = lazy(() => import('./pages/Tasks/TaskBoardsPage'));
+const CanvaDirectorPage = lazy(() => import('./pages/CanvaDirectorPage'));
+const EnterpriseAssistantPage = lazy(() => import('./pages/EnterpriseAssistantPage'));
+const ApiEndpointsPage = lazy(() => import('./pages/ApiEndpointsPage'));
 
 const ProtectedRoute = ({ children }) => {
   const { user, loading } = useAuth();
@@ -125,6 +128,7 @@ const AppRoutes = () => {
   }
   
   return (
+    <Suspense fallback={<ShellSkeleton />}>
     <Routes>
       <Route 
         path="/login" 
@@ -302,6 +306,7 @@ const AppRoutes = () => {
       
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
+    </Suspense>
   );
 };
 

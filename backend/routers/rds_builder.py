@@ -305,11 +305,20 @@ async def check_live_shows_from_calendar():
     yesterday_date = (check_time - timedelta(days=1)).strftime('%Y-%m-%d')
     
     # Get all scheduled shows for today and yesterday
+    # Only the fields this check uses: a full show carries rundowns and images,
+    # and this runs every few seconds.
     all_shows = await db.shows.find({
         "status": "scheduled",
         "date": {"$in": [current_date, yesterday_date]}
-    }, {"_id": 0}).to_list(500)
-    
+    }, {"_id": 0, "id": 1, "title": 1, "start_time": 1, "end_time": 1, "date": 1, "rds_station": 1}).to_list(500)
+
+    # Station per show title, looked up once for the shows that have none of their own.
+    untagged = {s.get("title") for s in all_shows if s.get("rds_station", "none") == "none" and s.get("title")}
+    title_station = {}
+    if untagged:
+        async for t in db.show_titles.find({"name": {"$in": list(untagged)}}, {"_id": 0, "name": 1, "rds_station": 1}):
+            title_station.setdefault(t["name"], t.get("rds_station", "none"))
+
     for show in all_shows:
         start = show.get("start_time", "00:00")
         end = show.get("end_time", "23:59")
@@ -318,13 +327,7 @@ async def check_live_shows_from_calendar():
         
         # Skip shows not assigned to RDS
         if rds_station == "none":
-            # Try to get rds_station from show_titles
-            show_title_doc = await db.show_titles.find_one(
-                {"name": show.get("title")},
-                {"_id": 0, "rds_station": 1}
-            )
-            if show_title_doc:
-                rds_station = show_title_doc.get("rds_station", "none")
+            rds_station = title_station.get(show.get("title"), "none")
         
         if rds_station == "none":
             continue

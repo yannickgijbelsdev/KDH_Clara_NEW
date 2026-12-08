@@ -60,6 +60,8 @@ PEOPLE = {
 
 
 async def _reset(db):
+    from middleware import site_access
+    site_access._cache.clear()
     for name in await db.list_collection_names():
         await db[name].delete_many({})
     await db.main_sites.insert_many([

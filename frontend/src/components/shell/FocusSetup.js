@@ -155,6 +155,7 @@ export default function FocusSetup() {
   const { focusSetupOpen: open, setFocusSetupOpen, setStatus, status, focus } = useInbox();
   const { user } = useAuth();
   const [intro, setIntro] = useState(false);
+  const [introUntil, setIntroUntil] = useState(null);
   const endIntro = useCallback(() => setIntro(false), []);
   const last = useMemo(remembered, [open]);
   const [minutes, setMinutes] = useState(60);
@@ -180,10 +181,13 @@ export default function FocusSetup() {
   const start = async () => {
     const settings = { allow_kinds: kinds, allow_people: people, focus_minutes: minutes || null };
     try { localStorage.setItem(MEMORY, JSON.stringify({ minutes, allow_kinds: kinds, allow_people: people })); } catch { /* ignore */ }
-    const wasFocusing = status === 'focus';
-    await setStatus('focus', settings);
+    // Show the overlay right away; saving the status happens alongside it.
+    if (status !== 'focus') {
+      setIntroUntil(minutes ? new Date(Date.now() + minutes * 60000).toISOString() : null);
+      setIntro(true);
+    }
     close();
-    if (!wasFocusing) setIntro(true);
+    await setStatus('focus', settings);
   };
   const stop = async () => { await setStatus('online'); close(); };
 
@@ -192,7 +196,7 @@ export default function FocusSetup() {
 
   return (
     <>
-    <FocusOverlay show={intro} onDone={endIntro} until={focus?.until} name={(user?.name || '').split(' ')[0]} />
+    <FocusOverlay show={intro} onDone={endIntro} until={introUntil} name={(user?.name || '').split(' ')[0]} />
     <AnimatePresence>
       {open && (
         <motion.div className="fixed inset-0 z-[2100] flex items-center justify-center p-4" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
