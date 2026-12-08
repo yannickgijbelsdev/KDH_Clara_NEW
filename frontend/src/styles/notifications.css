@@ -1,0 +1,157 @@
+/* Toasts — floating cards at the top, one look for every kind of message. */
+.clara-toast {
+  --toast-bg: #ffffff;
+  --toast-fg: #18181b;
+  --toast-muted: #71717a;
+  --toast-line: rgba(24, 24, 27, 0.06);
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  width: var(--width, 380px);
+  padding: 12px 14px 12px 12px;
+  border-radius: 20px;
+  background: var(--toast-bg);
+  color: var(--toast-fg);
+  border: 1px solid var(--toast-line);
+  box-shadow: 0 12px 40px -12px rgba(15, 23, 42, 0.22), 0 2px 6px rgba(15, 23, 42, 0.05);
+  font-family: inherit;
+  font-size: 13.5px;
+  line-height: 1.4;
+}
+.theme-dark .clara-toast {
+  --toast-bg: #1b2029;
+  --toast-fg: #eef0f4;
+  --toast-muted: #9aa1ad;
+  --toast-line: rgba(255, 255, 255, 0.07);
+  box-shadow: 0 16px 48px -12px rgba(0, 0, 0, 0.6), 0 2px 6px rgba(0, 0, 0, 0.3);
+}
+.clara-toast-iconslot { margin: 0; width: auto; height: auto; flex-shrink: 0; }
+.clara-toast-icon {
+  width: 32px; height: 32px; border-radius: 12px;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.clara-toast-icon--success { background: rgba(16, 185, 129, 0.12); color: #059669; }
+.clara-toast-icon--error   { background: rgba(225, 29, 72, 0.10); color: #e11d48; }
+.clara-toast-icon--warning { background: rgba(245, 158, 11, 0.14); color: #b45309; }
+.clara-toast-icon--info    { background: rgba(115, 128, 182, 0.14); color: #5f6ca3; }
+.theme-dark .clara-toast-icon--success { color: #34d399; background: rgba(52, 211, 153, 0.12); }
+.theme-dark .clara-toast-icon--error   { color: #fb7185; background: rgba(251, 113, 133, 0.12); }
+.theme-dark .clara-toast-icon--warning { color: #fbbf24; background: rgba(251, 191, 36, 0.12); }
+.theme-dark .clara-toast-icon--info    { color: #a5b0de; background: rgba(165, 176, 222, 0.14); }
+
+.clara-toast-content { flex: 1; min-width: 0; padding-top: 6px; display: flex; flex-direction: column; gap: 2px; }
+.clara-toast-title { font-weight: 500; color: var(--toast-fg); word-break: break-word; }
+.clara-toast-desc { color: var(--toast-muted); font-size: 12.5px; word-break: break-word; }
+
+.clara-toast-action,
+.clara-toast-cancel {
+  align-self: center;
+  flex-shrink: 0;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  border: 0;
+  white-space: nowrap;
+}
+.clara-toast-action { background: #7380b6; color: #fff; }
+.clara-toast-action:hover { background: #5f6ca3; }
+.clara-toast-cancel { background: transparent; color: var(--toast-muted); }
+.clara-toast-cancel:hover { color: var(--toast-fg); }
+
+.clara-toast-close {
+  position: absolute; top: -6px; right: -6px; left: auto;
+  width: 22px; height: 22px; border-radius: 999px;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--toast-bg); color: var(--toast-muted);
+  border: 1px solid var(--toast-line);
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.12);
+  opacity: 0; transition: opacity .15s ease;
+  cursor: pointer;
+}
+.clara-toast:hover .clara-toast-close,
+.clara-toast-close:focus-visible { opacity: 1; }
+.clara-toast-close svg { width: 11px; height: 11px; }
+
+/* Tailwind's zinc-400 is too faint for text on white; nudge it to stay readable. */
+:root:not(.theme-dark) .text-zinc-400 { color: #80808a; }
+:root:not(.theme-dark) .placeholder\:text-zinc-400::placeholder { color: #9a9aa3; }
+
+/* A soft frame around the whole window while viewing Clara as someone else. */
+.clara-impersonating body::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2500;
+  box-shadow: inset 0 0 0 3px rgba(115, 128, 182, 0.85), inset 0 0 40px rgba(115, 128, 182, 0.18);
+  border-radius: 0;
+}
+
+/* Inline notices: the toast card, sitting in the page. */
+.clara-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 14px 12px 12px;
+  border-radius: 20px;
+  background: #ffffff;
+  color: #18181b;
+  border: 1px solid rgba(24, 24, 27, 0.06);
+  box-shadow: 0 10px 30px -14px rgba(15, 23, 42, 0.18), 0 1px 3px rgba(15, 23, 42, 0.04);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+.clara-notice-body { flex: 1; min-width: 0; padding-top: 6px; }
+.clara-notice-title { font-weight: 600; }
+.clara-notice-text { color: #5f5f68; font-size: 13px; margin-top: 1px; }
+.clara-notice-action { align-self: center; flex-shrink: 0; display: flex; gap: 6px; }
+.theme-dark .clara-notice {
+  background: #1b2029;
+  color: #eef0f4;
+  border-color: rgba(255, 255, 255, 0.07);
+  box-shadow: 0 14px 40px -16px rgba(0, 0, 0, 0.6);
+}
+.theme-dark .clara-notice-text { color: #9aa1ad; }
+
+/* Older warning and error boxes across Clara get the same card, so every
+   message looks alike until each one is moved to <Notice>. Pills and badges
+   (rounded-full, rounded-md) are left alone. */
+:is(
+  [class*="bg-amber-50"][class*="border-amber"],
+  [class*="bg-amber-500/10"][class*="border-amber-500"],
+  [class*="bg-rose-50"][class*="border-rose"],
+  [class*="bg-red-50"][class*="border-red"],
+  [class*="bg-red-500/10"][class*="border-red-500"]
+):is([class*="rounded-lg"], [class*="rounded-xl"], [class*="rounded-2xl"]):not([class*="rounded-full"]):not(.clara-notice) {
+  background: #ffffff !important;
+  border-color: rgba(24, 24, 27, 0.06) !important;
+  border-radius: 20px !important;
+  box-shadow: 0 10px 30px -14px rgba(15, 23, 42, 0.18), 0 1px 3px rgba(15, 23, 42, 0.04);
+}
+.theme-dark :is(
+  [class*="bg-amber-50"][class*="border-amber"],
+  [class*="bg-amber-500/10"][class*="border-amber-500"],
+  [class*="bg-rose-50"][class*="border-rose"],
+  [class*="bg-red-50"][class*="border-red"],
+  [class*="bg-red-500/10"][class*="border-red-500"]
+):is([class*="rounded-lg"], [class*="rounded-xl"], [class*="rounded-2xl"]):not([class*="rounded-full"]):not(.clara-notice) {
+  background: #1b2029 !important;
+  border-color: rgba(255, 255, 255, 0.07) !important;
+  box-shadow: 0 14px 40px -16px rgba(0, 0, 0, 0.6);
+}
+/* Their leading icon becomes the same tinted chip as in a toast. */
+:is([class*="bg-amber-50"][class*="border-amber"], [class*="bg-amber-500/10"][class*="border-amber-500"]):is([class*="rounded-lg"], [class*="rounded-xl"], [class*="rounded-2xl"]):not([class*="rounded-full"]) > svg:first-child {
+  box-sizing: content-box; padding: 8px; border-radius: 12px; background: rgba(245, 158, 11, 0.14); color: #b45309; margin-top: 0;
+}
+:is([class*="bg-rose-50"][class*="border-rose"], [class*="bg-red-50"][class*="border-red"], [class*="bg-red-500/10"][class*="border-red-500"]):is([class*="rounded-lg"], [class*="rounded-xl"], [class*="rounded-2xl"]):not([class*="rounded-full"]) > svg:first-child {
+  box-sizing: content-box; padding: 8px; border-radius: 12px; background: rgba(225, 29, 72, 0.10); color: #e11d48; margin-top: 0;
+}
+.theme-dark :is([class*="bg-amber-50"][class*="border-amber"], [class*="bg-amber-500/10"][class*="border-amber-500"]):is([class*="rounded-lg"], [class*="rounded-xl"], [class*="rounded-2xl"]):not([class*="rounded-full"]) > svg:first-child {
+  color: #fbbf24; background: rgba(251, 191, 36, 0.12);
+}
+.theme-dark :is([class*="bg-rose-50"][class*="border-rose"], [class*="bg-red-50"][class*="border-red"], [class*="bg-red-500/10"][class*="border-red-500"]):is([class*="rounded-lg"], [class*="rounded-xl"], [class*="rounded-2xl"]):not([class*="rounded-full"]) > svg:first-child {
+  color: #fb7185; background: rgba(251, 113, 133, 0.12);
+}

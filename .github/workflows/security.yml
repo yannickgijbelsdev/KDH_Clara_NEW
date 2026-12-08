@@ -1,0 +1,35 @@
+name: Security
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  secrets:
+    name: Secrets scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  backend:
+    name: Security tests and dependency audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install
+        run: |
+          pip install -r backend/requirements.txt
+          pip install mongomock-motor pytest pip-audit
+      - name: Security tests
+        working-directory: backend/tests/security
+        run: python -m pytest -q
+      - name: Dependency audit
+        run: pip-audit -r backend/requirements.txt

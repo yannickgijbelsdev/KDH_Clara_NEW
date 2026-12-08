@@ -1,0 +1,58 @@
+"""Only accept X-Main-Site-ID for a site the signed-in user belongs to.
+
+Routes read the header through services.main_site_context and use it to
+scope their queries. Without this check any signed-in user could send the
+ID of another customer's site and read its data. Checking it here, once,
+covers every route that uses the header.
+
+Network and system admins may open every site. Everyone else needs a row
+in main_site_users for that site. A request without a valid access token is
+left alone: the route's own auth answers it.
+"""
+import jwt
+from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.responses import JSONResponse
+
+from database import db
+
+ADMIN_FLAGS = ("is_network_admin", "is_system_admin", "is_primary_network_admin")
+
+
+async def may_open_site(user_id: str, main_site_id: str) -> bool:
+    user = await db.users.find_one({"id": user_id}, {"_id": 0, "id": 1, **{f: 1 for f in ADMIN_FLAGS}})
+    if not user:
+        return False
+    if any(user.get(f) for f in ADMIN_FLAGS):
+        return await db.main_sites.find_one({"id": main_site_id}, {"_id": 1}) is not None
+    return await db.main_site_users.find_one(
+        {"user_id": user_id, "main_site_id": main_site_id}, {"_id": 1}
+    ) is not None
+
+
+class SiteAccessMiddleware(BaseHTTPMiddleware):
+    def __init__(self, app, jwt_secret: str, jwt_algorithm: str = "HS256"):
+        super().__init__(app)
+        self.jwt_secret = jwt_secret
+        self.jwt_algorithm = jwt_algorithm
+
+    async def dispatch(self, request, call_next):
+        main_site_id = request.headers.get("X-Main-Site-ID")
+        if not main_site_id or not request.url.path.startswith("/api"):
+            return await call_next(request)
+
+        auth = request.headers.get("Authorization", "")
+        if not auth.startswith("Bearer "):
+            return await call_next(request)
+        try:
+            payload = jwt.decode(auth[7:], self.jwt_secret, algorithms=[self.jwt_algorithm])
+        except jwt.PyJWTError:
+            return await call_next(request)
+        user_id = payload.get("user_id")
+        if not user_id:
+            return await call_next(request)
+
+        if not await may_open_site(user_id, main_site_id):
+            return JSONResponse(status_code=403, content={"detail": "You don't have access to this site"})
+
+        request.state.main_site_id = main_site_id
+        return await call_next(request)

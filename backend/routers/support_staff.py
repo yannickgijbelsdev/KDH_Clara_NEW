@@ -1,0 +1,201 @@
+"""Koodh Support Staff: the support queue and announcements to every site."""
+import uuid
+from datetime import datetime, timezone
+from typing import List, Optional
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+
+from database import db
+from services.auth import get_current_user
+from services.inbox import notify
+from services.support_queue import queue_settings
+
+support_staff_router = APIRouter(prefix="/support-staff", tags=["Support staff"])
+announcements_router = APIRouter(prefix="/announcements", tags=["Announcements"])
+
+STYLES = ("banner", "popup", "login")
+SEVERITIES = ("info", "success", "warning", "maintenance")
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _is_admin(user: dict) -> bool:
+    return bool(user.get("is_network_admin") or user.get("is_system_admin") or user.get("is_primary_network_admin"))
+
+
+async def require_staff(current_user: dict = Depends(get_current_user)) -> dict:
+    if not (current_user.get("is_support_staff") or current_user.get("is_system_admin") or current_user.get("is_primary_network_admin")):
+        raise HTTPException(status_code=403, detail="Koodh Support Staff only")
+    return current_user
+
+
+# ── The queue ───────────────────────────────────────────────────────────
+
+@support_staff_router.get("/me")
+async def my_queue(current_user: dict = Depends(get_current_user)):
+    if not current_user.get("is_support_staff"):
+        return {"is_staff": False}
+    open_count = await db.support_tickets.count_documents({"status": "open"})
+    waiting = await db.support_tickets.count_documents({"has_unread_admin": True})
+    staff = await db.users.find({"is_support_staff": True}, {"_id": 0, "id": 1, "name": 1, "avatar_url": 1, "support_queue": 1}).to_list(100)
+    return {
+        "is_staff": True,
+        "queue": queue_settings(current_user),
+        "stats": {"open": open_count, "waiting": waiting},
+        "colleagues": [
+            {"id": u["id"], "name": u.get("name"), "avatar_url": u.get("avatar_url"), "signed_in": queue_settings(u)["signed_in"]}
+            for u in staff if u["id"] != current_user["id"]
+        ],
+    }
+
+
+class QueuePatch(BaseModel):
+    signed_in: Optional[bool] = None
+    email: Optional[bool] = None
+    in_app: Optional[bool] = None
+
+
+@support_staff_router.put("/me")
+async def update_my_queue(body: QueuePatch, current_user: dict = Depends(get_current_user)):
+    if not current_user.get("is_support_staff"):
+        raise HTTPException(status_code=403, detail="Koodh Support Staff only")
+    q = queue_settings(current_user)
+    q.update({k: v for k, v in body.dict().items() if v is not None})
+    await db.users.update_one({"id": current_user["id"]}, {"$set": {"support_queue": q}})
+    return {"queue": q}
+
+
+class StaffFlag(BaseModel):
+    enabled: bool
+
+
+@support_staff_router.put("/members/{user_id}")
+async def set_staff(user_id: str, body: StaffFlag, current_user: dict = Depends(get_current_user)):
+    """Mark a network admin as Koodh Support Staff (network-wide setting)."""
+    if not _is_admin(current_user):
+        raise HTTPException(status_code=403, detail="Network admin access required")
+    target = await db.users.find_one({"id": user_id}, {"_id": 0, "id": 1, "is_network_admin": 1, "is_system_admin": 1})
+    if not target:
+        raise HTTPException(status_code=404, detail="User not found")
+    if body.enabled and not (target.get("is_network_admin") or target.get("is_system_admin")):
+        raise HTTPException(status_code=400, detail="Only network admins can join Koodh Support Staff")
+    update = {"is_support_staff": body.enabled}
+    if body.enabled:
+        update["support_queue"] = {"signed_in": True, "email": True, "in_app": True}
+    await db.users.update_one({"id": user_id}, {"$set": update})
+    return {"id": user_id, "is_support_staff": body.enabled}
+
+
+# ── Announcements ───────────────────────────────────────────────────────
+
+class AnnouncementIn(BaseModel):
+    title: str = Field(..., min_length=1, max_length=140)
+    body: str = Field("", max_length=2000)
+    style: str = Field("banner", pattern="^(banner|popup|login)$")
+    severity: str = Field("info", pattern="^(info|success|warning|maintenance)$")
+    site_ids: List[str] = []          # empty: every site
+    ends_at: Optional[datetime] = None
+    link: Optional[str] = Field(None, max_length=500)
+    also_inbox: bool = False
+
+
+def _iso(dt: Optional[datetime]) -> Optional[str]:
+    if not dt:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc).isoformat()
+
+
+async def _audience(site_ids: List[str]) -> List[str]:
+    if site_ids:
+        rows = await db.main_site_users.find({"main_site_id": {"$in": site_ids}}, {"_id": 0, "user_id": 1}).to_list(20000)
+        ids = {r["user_id"] for r in rows}
+    else:
+        ids = {u["id"] async for u in db.users.find({"is_blocked": {"$ne": True}}, {"_id": 0, "id": 1})}
+    return list(ids)
+
+
+@support_staff_router.post("/announcements")
+async def create_announcement(body: AnnouncementIn, current_user: dict = Depends(require_staff)):
+    link = body.link if body.link and (body.link.startswith("/") or body.link.startswith("https://")) else None
+    sites = []
+    if body.site_ids:
+        sites = await db.main_sites.find({"id": {"$in": body.site_ids}}, {"_id": 0, "id": 1, "name": 1}).to_list(500)
+        if not sites:
+            raise HTTPException(status_code=400, detail="None of these sites exist")
+    doc = {
+        "id": str(uuid.uuid4()),
+        "title": body.title.strip(),
+        "body": body.body.strip(),
+        "style": body.style,
+        "severity": body.severity,
+        "site_ids": [s["id"] for s in sites],
+        "site_names": [s["name"] for s in sites],
+        "link": link,
+        "starts_at": _now(),
+        "ends_at": _iso(body.ends_at),
+        "active": True,
+        "created_by": current_user["id"],
+        "created_by_name": current_user.get("name"),
+        "created_at": _now(),
+    }
+    await db.announcements.insert_one(dict(doc))
+    if body.also_inbox:
+        await notify(await _audience(doc["site_ids"]), "system", doc["title"], doc["body"][:600],
+                     link=link if link and link.startswith("/") else None, actor=current_user,
+                     severity="warning" if body.severity in ("warning", "maintenance") else "info", group=f"announcement:{doc['id']}")
+    return doc
+
+
+@support_staff_router.get("/announcements")
+async def list_announcements(current_user: dict = Depends(require_staff)):
+    rows = await db.announcements.find({}, {"_id": 0}).sort("created_at", -1).to_list(50)
+    now = _now()
+    for r in rows:
+        r["live"] = r.get("active") and (not r.get("ends_at") or r["ends_at"] > now)
+        r["seen"] = await db.announcement_views.count_documents({"announcement_id": r["id"]})
+    return {"announcements": rows}
+
+
+@support_staff_router.post("/announcements/{announcement_id}/end")
+async def end_announcement(announcement_id: str, current_user: dict = Depends(require_staff)):
+    res = await db.announcements.update_one({"id": announcement_id}, {"$set": {"active": False, "ended_at": _now(), "ended_by": current_user["id"]}})
+    if not res.matched_count:
+        raise HTTPException(status_code=404, detail="Announcement not found")
+    return {"ok": True}
+
+
+@announcements_router.get("/active")
+async def active_for_me(current_user: dict = Depends(get_current_user)):
+    now = _now()
+    rows = await db.announcements.find(
+        {"active": True, "$or": [{"ends_at": None}, {"ends_at": {"$gt": now}}]}, {"_id": 0}
+    ).sort("created_at", -1).to_list(30)
+    if not rows:
+        return {"announcements": []}
+    seen = {v["announcement_id"] async for v in db.announcement_views.find(
+        {"user_id": current_user["id"], "dismissed": True}, {"_id": 0, "announcement_id": 1})}
+    my_sites = None
+    if not current_user.get("is_network_admin"):
+        my_sites = {r["main_site_id"] async for r in db.main_site_users.find({"user_id": current_user["id"]}, {"_id": 0, "main_site_id": 1})}
+    out = []
+    for r in rows:
+        if r["id"] in seen:
+            continue
+        if r.get("site_ids") and my_sites is not None and not (set(r["site_ids"]) & my_sites):
+            continue
+        out.append({k: r.get(k) for k in ("id", "title", "body", "style", "severity", "link", "created_at", "created_by_name")})
+    return {"announcements": out}
+
+
+@announcements_router.post("/{announcement_id}/dismiss")
+async def dismiss(announcement_id: str, current_user: dict = Depends(get_current_user)):
+    await db.announcement_views.update_one(
+        {"announcement_id": announcement_id, "user_id": current_user["id"]},
+        {"$set": {"announcement_id": announcement_id, "user_id": current_user["id"], "dismissed": True, "at": _now()}},
+        upsert=True)
+    return {"ok": True}

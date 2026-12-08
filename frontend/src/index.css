@@ -1,0 +1,685 @@
+@import url('https://fonts.googleapis.com/css2?family=Geist:wght@300..700&family=Outfit:wght@300;400;500;600;700;800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Clara Campaigns design-system typography — Outfit everywhere, matching the "Clara" wordmark in the menu */
+body {
+  font-family: 'Geist', 'Outfit', 'Inter', sans-serif;
+  background-color: #f3f4f7;
+  font-feature-settings: 'ss01', 'cv11';
+  letter-spacing: -0.005em;
+}
+h1, h2, h3, h4, h5, h6, .font-display {
+  font-family: 'Outfit', sans-serif;
+}
+.font-mono, code, pre {
+  font-family: 'JetBrains Mono', monospace;
+}
+
+/* Clara shared utility classes used by cards, hovers and smooth transitions */
+.clara-soft {
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px rgba(15, 23, 42, 0.06);
+}
+.clara-hover {
+  transition: transform 0.25s ease, box-shadow 0.25s ease;
+}
+.clara-hover:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 2px 4px rgba(15, 23, 42, 0.05), 0 14px 32px rgba(15, 23, 42, 0.09);
+}
+@layer components {
+/* Surfaces inside a page: white, borderless, lifted by shadow only */
+.clara-card {
+  background-color: #fff;
+  border-radius: 22px;
+  box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.04), 0 1px 2px rgba(15, 23, 42, 0.04), 0 10px 28px -8px rgba(15, 23, 42, 0.08);
+}
+/* Quiet inset area for secondary content (lists in cards, code, hints) */
+.clara-well {
+  background-color: #f6f7f9;
+  border-radius: 16px;
+}
+}
+
+/* App backdrop: calm grey with a faint brand glow in the corner */
+.clara-canvas-bg {
+  background-color: #f3f4f7;
+  background-image: radial-gradient(1200px 600px at 0% 0%, rgba(115, 128, 182, 0.10), transparent 60%),
+    radial-gradient(900px 500px at 100% 100%, rgba(115, 128, 182, 0.06), transparent 60%);
+}
+
+/* Each page fades in when you navigate to it */
+@keyframes clara-page-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.clara-page-in {
+  animation: clara-page-in 0.28s ease-out backwards;
+}
+@keyframes clara-rise {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+.clara-rise {
+  animation: clara-rise 0.4s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  .clara-page-in, .clara-rise { animation: none; }
+}
+
+/* Children of a list or grid slide in one after another */
+.clara-stagger > * {
+  animation: clara-rise 0.45s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+.clara-stagger > *:nth-child(2) { animation-delay: 40ms; }
+.clara-stagger > *:nth-child(3) { animation-delay: 80ms; }
+.clara-stagger > *:nth-child(4) { animation-delay: 120ms; }
+.clara-stagger > *:nth-child(5) { animation-delay: 160ms; }
+.clara-stagger > *:nth-child(6) { animation-delay: 200ms; }
+.clara-stagger > *:nth-child(7) { animation-delay: 240ms; }
+.clara-stagger > *:nth-child(8) { animation-delay: 280ms; }
+.clara-stagger > *:nth-child(n+9) { animation-delay: 320ms; }
+
+/* Cards that can be hovered lift a little */
+.clara-lift { transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.25s ease; }
+.clara-lift:hover { transform: translateY(-2px); }
+
+/* Bars fill up smoothly */
+.clara-meter { transition: width 1s cubic-bezier(0.22, 1, 0.36, 1); }
+
+/* Live status dots breathe */
+@keyframes clara-ping {
+  0% { transform: scale(1); opacity: 0.55; }
+  80%, 100% { transform: scale(2.6); opacity: 0; }
+}
+.clara-ping { animation: clara-ping 1.8s cubic-bezier(0, 0, 0.2, 1) infinite; }
+
+/* RDS: the receiver panel */
+.rds-lcd {
+  background:
+    radial-gradient(120% 140% at 100% 0%, rgba(115, 128, 182, 0.28), transparent 55%),
+    linear-gradient(160deg, #0d1017, #1b2030);
+}
+.rds-lcd::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(105deg, transparent 35%, rgba(255, 255, 255, 0.05) 50%, transparent 65%);
+  background-size: 250% 100%;
+  animation: rds-sheen 9s ease-in-out infinite;
+  pointer-events: none;
+}
+@keyframes rds-sheen {
+  0%, 100% { background-position: 120% 0; }
+  50% { background-position: -20% 0; }
+}
+.rds-text-in { animation: rds-text-in 0.5s ease-out both; }
+@keyframes rds-text-in {
+  from { opacity: 0; transform: translateY(6px); filter: blur(3px); }
+  to { opacity: 1; transform: none; filter: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rds-lcd::after, .rds-text-in { animation: none; }
+}
+
+/* ZeroTier: the globe blinks while a device has internet */
+@keyframes zt-blink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+.zt-blink { animation: zt-blink 1.8s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .zt-blink { animation: none; }
+}
+
+/* Empty state: three soft rings that breathe in turn */
+.clara-orbit { position: relative; width: 56px; height: 56px; display: inline-block; }
+.clara-orbit > span {
+  position: absolute; inset: 0; border-radius: 9999px;
+  border: 1.5px solid rgba(115, 128, 182, 0.35);
+  animation: clara-orbit 3.2s ease-in-out infinite;
+}
+.clara-orbit > span:nth-child(2) { inset: 10px; animation-delay: 0.4s; border-color: rgba(115, 128, 182, 0.5); }
+.clara-orbit > span:nth-child(3) { inset: 21px; animation-delay: 0.8s; background: #7380b6; border: 0; }
+@keyframes clara-orbit {
+  0%, 100% { transform: scale(0.92); opacity: 0.55; }
+  50% { transform: scale(1.06); opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .clara-stagger > *, .clara-ping, .clara-orbit > span { animation: none; }
+  .clara-lift:hover { transform: none; }
+}
+
+/* Plain tables pick up the same calm look as the rest */
+@layer base {
+  table { border-collapse: separate; border-spacing: 0; }
+  thead th { font-weight: 500; color: #71717a; font-size: 12px; }
+  tbody tr { transition: background-color 0.15s ease; }
+  tbody tr:hover { background-color: rgba(15, 23, 42, 0.02); }
+  :focus-visible { outline-color: #7380b6; }
+}
+
+.panel-scroll { scrollbar-width: thin; scrollbar-color: rgba(15, 23, 42, 0.14) transparent; }
+.panel-scroll::-webkit-scrollbar { width: 8px; }
+.panel-scroll::-webkit-scrollbar-thumb { background: rgba(15, 23, 42, 0.14); border-radius: 8px; border: 2px solid transparent; background-clip: padding-box; }
+
+.clara-trans {
+  transition: background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+}
+
+
+:root {
+  --background: 240 5% 94.5%;
+  --foreground: 240 10% 10%;
+  --card: 0 0% 100%;
+  --card-foreground: 240 10% 10%;
+  --popover: 0 0% 100%;
+  --popover-foreground: 240 10% 10%;
+  --primary: 227 29% 59%;
+  --primary-foreground: 0 0% 100%;
+  --secondary: 240 5% 92%;
+  --secondary-foreground: 240 10% 10%;
+  --muted: 240 5% 92%;
+  --muted-foreground: 240 5% 46%;
+  --accent: 338 90% 46%;
+  --accent-foreground: 60 9.1% 97.8%;
+  --destructive: 0 72% 51%;
+  --destructive-foreground: 0 0% 100%;
+  --border: 240 5% 87%;
+  --input: 240 5% 87%;
+  --ring: 229 29% 58%;
+  --radius: 1rem;
+}
+
+html {
+  overflow-x: hidden;
+}
+
+body {
+  margin: 0;
+  font-family: 'Geist', 'Outfit', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  background-color: transparent;
+  color: #18181b;
+  overflow-x: hidden;
+}
+
+/* Hide body scroll when any Radix dialog is open */
+body[data-scroll-locked] {
+  overflow: hidden !important;
+}
+
+#root {
+  overflow-x: hidden;
+}
+
+code {
+  font-family: 'JetBrains Mono', source-code-pro, Menlo, Monaco, Consolas, monospace;
+}
+
+/* Typography */
+h1, h2, h3, h4, h5, h6 {
+  font-family: 'Outfit', sans-serif;
+  font-weight: 900;
+  letter-spacing: -0.025em;
+}
+
+/* Clara Enterprise crown animation — subtle sparkle/wiggle to signal premium */
+@keyframes enterprise-crown-wiggle {
+  0%, 100% { transform: rotate(0deg) scale(1); filter: drop-shadow(0 0 0 rgba(245, 158, 11, 0)); }
+  20%      { transform: rotate(-7deg) scale(1.05); }
+  40%      { transform: rotate(7deg)  scale(1.05); filter: drop-shadow(0 0 4px rgba(245, 158, 11, 0.6)); }
+  60%      { transform: rotate(-4deg) scale(1.03); }
+  80%      { transform: rotate(4deg)  scale(1.02); }
+}
+.enterprise-crown-wiggle {
+  animation: enterprise-crown-wiggle 3.6s ease-in-out infinite;
+  transform-origin: 50% 70%;
+  will-change: transform, filter;
+}
+
+.font-mono {
+  font-family: 'JetBrains Mono', monospace;
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  body {
+    @apply text-foreground;
+  }
+}
+
+@layer base {
+  [data-debug-wrapper="true"] {
+    display: contents !important;
+  }
+}
+
+/* Custom Scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #F0F0F2;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #d4d4d8;
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #a1a1aa;
+}
+
+/* Animation utilities */
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.animate-fade-in {
+  animation: fadeIn 0.3s ease-out forwards;
+}
+
+@keyframes glow-ring {
+  0% { transform: scale(0.8); opacity: 0; }
+  20% { opacity: 0.45; }
+  100% { transform: scale(2.2); opacity: 0; }
+}
+
+@keyframes slide-in-left {
+  from { transform: translateX(-100%); opacity: 0; }
+  to { transform: translateX(0); opacity: 1; }
+}
+
+@keyframes slide-in-right {
+  from { transform: translateX(100%); opacity: 0; }
+  to { transform: translateX(0); opacity: 1; }
+}
+
+
+/* Drag and drop styles */
+.dragging {
+  opacity: 0.9;
+  transform: scale(1.02);
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
+}
+
+.drag-over {
+  border-color: #dd0c51 !important;
+  background: rgba(221, 12, 81, 0.1) !important;
+}
+
+/* Glass morphism utility */
+.glass {
+  background: rgba(255, 255, 255, 0.6);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+
+.glass-card {
+  background: rgba(255, 255, 255, 0.7);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+/* Brand glow effect */
+.glow-orange {
+  box-shadow: 0 0 40px rgba(221, 12, 81, 0.15);
+}
+
+/* Sidebar styles */
+.sidebar-icon {
+  @apply w-10 h-10 flex items-center justify-center rounded-xl transition-all duration-200;
+}
+
+.sidebar-icon:hover {
+  @apply bg-orange-500/10 text-orange-500;
+}
+
+.sidebar-icon.active {
+  @apply bg-orange-500 text-white shadow-lg shadow-orange-500/30;
+}
+
+
+/* Workspace Canvas Layout System */
+.workspace-shell {
+  display: flex;
+  height: 100vh;
+  height: 100dvh;
+  width: 100vw;
+  overflow: hidden;
+  background: #F0F0F2;
+  color: #1a1a1a;
+}
+
+.workspace-shell ::selection {
+  background: rgba(221, 12, 81, 0.25);
+}
+
+/* Hide scrollbar in sidebar navigation */
+.scrollbar-hide {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.scrollbar-hide::-webkit-scrollbar {
+  display: none;
+}
+
+/* Panel internal scrollbar (thinner, more subtle) */
+.panel-scroll::-webkit-scrollbar {
+  width: 4px;
+}
+.panel-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.panel-scroll::-webkit-scrollbar-thumb {
+  background: rgba(0, 0, 0, 0.1);
+  border-radius: 2px;
+}
+.panel-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(0, 0, 0, 0.2);
+}
+
+/* Older pages were written for a dark canvas. In the light theme their light-grey
+   text and near-black panels are mapped to readable light equivalents. Solid buttons
+   (white text on a colour) are left alone; the dark theme needs none of this. */
+:root:not(.theme-dark) [data-testid="main-content-panel"] {
+  color: #27272a;
+}
+:root:not(.theme-dark) [data-testid="main-content-panel"] .text-zinc-100 { color: #27272a !important; }
+:root:not(.theme-dark) [data-testid="main-content-panel"] .text-zinc-200 { color: #3f3f46 !important; }
+:root:not(.theme-dark) [data-testid="main-content-panel"] .text-zinc-300 { color: #52525b !important; }
+:root:not(.theme-dark) [data-testid="main-content-panel"] .text-zinc-400 { color: #71717a !important; }
+:root:not(.theme-dark) [data-testid="main-content-panel"] .text-zinc-500 { color: #63636b !important; }
+
+/* Code blocks and terminals stay dark */
+:root:not(.theme-dark) [data-testid="main-content-panel"] .bg-zinc-900 .text-zinc-100,
+:root:not(.theme-dark) [data-testid="main-content-panel"] .bg-zinc-900.text-zinc-100,
+:root:not(.theme-dark) [data-testid="main-content-panel"] .bg-zinc-900 .text-zinc-200,
+:root:not(.theme-dark) [data-testid="main-content-panel"] .bg-zinc-900.text-zinc-200 { color: #f4f4f5 !important; }
+
+:root:not(.theme-dark) [data-testid="main-content-panel"] .bg-\[\#09090b\],
+:root:not(.theme-dark) [data-testid="main-content-panel"] .bg-zinc-950 { background-color: #fafafa !important; }
+:root:not(.theme-dark) [data-testid="main-content-panel"] .bg-zinc-800,
+:root:not(.theme-dark) [data-testid="main-content-panel"] .bg-zinc-800\/50,
+:root:not(.theme-dark) [data-testid="main-content-panel"] .bg-zinc-800\/80,
+:root:not(.theme-dark) [data-testid="main-content-panel"] .bg-zinc-900\/50 { background-color: #f4f4f5 !important; }
+
+:root:not(.theme-dark) [data-testid="main-content-panel"] .border-zinc-800,
+:root:not(.theme-dark) [data-testid="main-content-panel"] .border-zinc-700,
+:root:not(.theme-dark) [data-testid="main-content-panel"] .border-zinc-600 { border-color: #e4e4e7 !important; }
+:root:not(.theme-dark) [data-testid="main-content-panel"] .border-white\/5,
+:root:not(.theme-dark) [data-testid="main-content-panel"] .border-white\/10,
+:root:not(.theme-dark) [data-testid="main-content-panel"] .border-white\/20 { border-color: rgba(0, 0, 0, 0.08) !important; }
+:root:not(.theme-dark) [data-testid="main-content-panel"] .divide-zinc-800 > :not([hidden]) ~ :not([hidden]) { border-color: #e4e4e7 !important; }
+:root:not(.theme-dark) [data-testid="main-content-panel"] .glass {
+  background: rgba(255, 255, 255, 0.7) !important;
+  border-color: rgba(0, 0, 0, 0.06) !important;
+}
+:root:not(.theme-dark) [data-testid="main-content-panel"] .hover\:bg-zinc-800:hover,
+:root:not(.theme-dark) [data-testid="main-content-panel"] .hover\:bg-zinc-700:hover,
+:root:not(.theme-dark) [data-testid="main-content-panel"] .focus\:bg-zinc-800:focus { background-color: #e4e4e7 !important; }
+:root:not(.theme-dark) [data-testid="main-content-panel"] .hover\:bg-white\/5:hover,
+:root:not(.theme-dark) [data-testid="main-content-panel"] .hover\:bg-white\/10:hover { background-color: rgba(0, 0, 0, 0.04) !important; }
+:root:not(.theme-dark) [data-testid="main-content-panel"] .ring-zinc-800 { --tw-ring-color: #e4e4e7 !important; }
+:root:not(.theme-dark) [data-testid="main-content-panel"] .placeholder-zinc-500::placeholder,
+:root:not(.theme-dark) [data-testid="main-content-panel"] .placeholder-zinc-600::placeholder { color: #a1a1aa !important; }
+:root:not(.theme-dark) [data-testid="main-content-panel"] .from-zinc-950,
+:root:not(.theme-dark) [data-testid="main-content-panel"] .from-\[\#09090b\] { --tw-gradient-from: #fafafa !important; }
+
+/* TinyMCE Dialog Light Theme Override */
+.tox-dialog-wrap .tox-dialog {
+  background-color: #ffffff !important;
+  border: 1px solid #e4e4e7 !important;
+  border-radius: 16px !important;
+  box-shadow: 0 8px 40px rgba(0,0,0,0.12) !important;
+}
+.tox-dialog-wrap .tox-dialog__header {
+  background-color: #ffffff !important;
+  border-bottom: 1px solid #f4f4f5 !important;
+  padding: 16px 20px !important;
+}
+.tox-dialog-wrap .tox-dialog__title {
+  color: #18181b !important;
+  font-weight: 600 !important;
+}
+.tox-dialog-wrap .tox-dialog__body {
+  background-color: #ffffff !important;
+}
+.tox-dialog-wrap .tox-dialog__body-content {
+  background-color: #ffffff !important;
+  color: #18181b !important;
+}
+.tox-dialog-wrap .tox-dialog__footer {
+  background-color: #ffffff !important;
+  border-top: 1px solid #f4f4f5 !important;
+  padding: 12px 20px !important;
+}
+.tox-dialog-wrap .tox-label,
+.tox-dialog-wrap .tox-toolbar-label {
+  color: #52525b !important;
+}
+.tox-dialog-wrap .tox-textfield,
+.tox-dialog-wrap .tox-textarea,
+.tox-dialog-wrap .tox-selectfield select {
+  background-color: #fafafa !important;
+  border: 1px solid #e4e4e7 !important;
+  border-radius: 8px !important;
+  color: #18181b !important;
+}
+.tox-dialog-wrap .tox-textfield:focus,
+.tox-dialog-wrap .tox-textarea:focus {
+  border-color: #a1a1aa !important;
+  box-shadow: 0 0 0 2px rgba(161,161,170,0.2) !important;
+}
+.tox-dialog-wrap .tox-button:not(.tox-button--secondary) {
+  background-color: #18181b !important;
+  border-color: #18181b !important;
+  color: #ffffff !important;
+  border-radius: 8px !important;
+}
+.tox-dialog-wrap .tox-button--secondary {
+  background-color: #f4f4f5 !important;
+  border-color: #e4e4e7 !important;
+  color: #52525b !important;
+  border-radius: 8px !important;
+}
+.tox-dialog-wrap .tox-button--icon {
+  background-color: transparent !important;
+  border: none !important;
+  color: #71717a !important;
+}
+.tox-dialog-wrap .tox-button--icon:hover {
+  background-color: #f4f4f5 !important;
+  color: #18181b !important;
+}
+.tox-dialog-wrap .tox-dialog__body-nav-item {
+  color: #71717a !important;
+}
+.tox-dialog-wrap .tox-dialog__body-nav-item--active {
+  color: #18181b !important;
+  border-bottom-color: #18181b !important;
+}
+.tox-dialog-wrap .tox-checkbox__icons {
+  color: #71717a !important;
+}
+.tox-dialog-wrap .tox-form__group {
+  color: #18181b !important;
+}
+.tox .tox-dialog-wrap__backdrop {
+  background-color: rgba(0,0,0,0.3) !important;
+}
+
+
+.clara-orbit.clara-orbit-sm { width: 40px; height: 40px; display: block; }
+.clara-orbit.clara-orbit-sm > span:nth-child(2) { inset: 7px; }
+.clara-orbit.clara-orbit-sm > span:nth-child(3) { inset: 15px; }
+
+/* Soft moving colour field used where illustrations used to be. Set --c to a colour. */
+.clara-aurora {
+  --c: #7380b6;
+  background:
+    radial-gradient(60% 120% at 15% 20%, color-mix(in srgb, var(--c) 55%, transparent), transparent 70%),
+    radial-gradient(50% 120% at 85% 80%, color-mix(in srgb, var(--c) 35%, #ffffff), transparent 70%),
+    linear-gradient(120deg, color-mix(in srgb, var(--c) 18%, #ffffff), #ffffff);
+  background-size: 160% 160%, 160% 160%, 100% 100%;
+  animation: clara-aurora 9s ease-in-out infinite alternate;
+}
+.theme-dark .clara-aurora {
+  background:
+    radial-gradient(60% 120% at 15% 20%, color-mix(in srgb, var(--c) 55%, transparent), transparent 70%),
+    radial-gradient(50% 120% at 85% 80%, color-mix(in srgb, var(--c) 30%, #161a22), transparent 70%),
+    linear-gradient(120deg, color-mix(in srgb, var(--c) 18%, #161a22), #161a22);
+  background-size: 160% 160%, 160% 160%, 100% 100%;
+}
+@keyframes clara-aurora {
+  from { background-position: 0% 0%, 100% 100%, 0 0; }
+  to { background-position: 60% 40%, 40% 60%, 0 0; }
+}
+@media (prefers-reduced-motion: reduce) { .clara-aurora { animation: none; } }
+
+/* Light ↔ dark fades instead of snapping */
+.theme-switching *,
+.theme-switching *::before,
+.theme-switching *::after {
+  transition: background-color 0.6s ease, color 0.6s ease, border-color 0.6s ease, box-shadow 0.6s ease, fill 0.6s ease !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .theme-switching *, .theme-switching *::before, .theme-switching *::after { transition: none !important; }
+}
+
+/* ── Sky: greeting icon and header ambience ── */
+.sky-rays { transform-origin: 24px 24px; animation: sky-spin 40s linear infinite; }
+.sky-core { transform-origin: 24px 24px; animation: sky-breathe 4s ease-in-out infinite; }
+.sky-setting { animation: sky-sink 6s ease-in-out infinite alternate; }
+.sky-shimmer { animation: sky-shimmer 3s ease-in-out infinite; }
+.sky-moon { transform-origin: 24px 24px; animation: sky-sway 7s ease-in-out infinite alternate; }
+.sky-twinkle { animation: sky-twinkle 2.8s ease-in-out infinite; }
+@keyframes sky-spin { to { transform: rotate(360deg); } }
+@keyframes sky-breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.07); } }
+@keyframes sky-sink { from { transform: translateY(-1.5px); } to { transform: translateY(2px); } }
+@keyframes sky-shimmer { 0%, 100% { opacity: 0.35; } 50% { opacity: 0.9; } }
+@keyframes sky-sway { from { transform: rotate(-6deg); } to { transform: rotate(6deg); } }
+@keyframes sky-twinkle { 0%, 100% { opacity: 0.2; } 50% { opacity: 1; } }
+
+.sky-bird {
+  position: absolute; left: -6%;
+  color: rgba(63, 63, 70, 0.6);
+  animation-name: sky-fly; animation-timing-function: linear; animation-iteration-count: infinite;
+  animation-fill-mode: backwards;
+}
+.sky-bird path { stroke: currentColor; }
+@keyframes sky-fly {
+  0% { left: -6%; transform: translateY(0); }
+  25% { transform: translateY(-6px); }
+  50% { transform: translateY(3px); }
+  75% { transform: translateY(-4px); }
+  100% { left: 106%; transform: translateY(0); }
+}
+
+.sky-star {
+  position: absolute; border-radius: 9999px;
+  background: #7380b6;
+  box-shadow: 0 0 6px rgba(115, 128, 182, 0.7);
+  opacity: 0.3;
+  animation-name: sky-blink; animation-timing-function: ease-in-out; animation-iteration-count: infinite;
+}
+.theme-dark .sky-star { background: #e0e7ff; box-shadow: 0 0 8px 1px rgba(224, 231, 255, 0.9); }
+.sky-sparkle {
+  position: absolute; fill: #7380b6; opacity: 0.35;
+  animation-name: sky-sparkle; animation-timing-function: ease-in-out; animation-iteration-count: infinite;
+}
+.theme-dark .sky-sparkle { fill: #eef2ff; filter: drop-shadow(0 0 4px rgba(224, 231, 255, 0.9)); }
+@keyframes sky-sparkle {
+  0%, 100% { opacity: 0.25; transform: scale(0.6) rotate(0deg); }
+  18% { opacity: 1; transform: scale(1.2) rotate(45deg); }
+  40% { opacity: 0.4; transform: scale(0.8) rotate(90deg); }
+}
+.sky-shooting {
+  position: absolute; width: 90px; height: 1.5px; border-radius: 9999px;
+  background: linear-gradient(90deg, rgba(115, 128, 182, 0), rgba(115, 128, 182, 0.9));
+  opacity: 0; transform: rotate(18deg);
+  animation: sky-shoot 16s ease-out infinite;
+}
+.theme-dark .sky-shooting { background: linear-gradient(90deg, rgba(238, 242, 255, 0), rgba(238, 242, 255, 0.95)); }
+@keyframes sky-shoot {
+  0%, 88% { opacity: 0; transform: rotate(18deg) translateX(0); }
+  90% { opacity: 1; }
+  96% { opacity: 0; transform: rotate(18deg) translateX(180px); }
+  100% { opacity: 0; transform: rotate(18deg) translateX(180px); }
+}
+.theme-dark .sky-bird { color: rgba(228, 228, 231, 0.55); }
+@keyframes sky-blink {
+  0%, 100% { opacity: 0.3; transform: scale(0.9); }
+  15% { opacity: 1; transform: scale(1.5); }
+  35% { opacity: 0.5; transform: scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sky-rays, .sky-core, .sky-setting, .sky-shimmer, .sky-moon, .sky-twinkle,
+  .sky-star, .sky-sparkle { animation: none; }
+  .sky-shooting { display: none; }
+  .sky-bird { display: none; }
+  .sky-star { opacity: 0.5; }
+}
+
+/* ── Focus mode ── */
+.focus-aura { transform-origin: 28px 30px; opacity: 0.12; animation: focus-aura 5s ease-in-out infinite; }
+.focus-aura-2 { opacity: 0.18; animation-delay: -2.5s; }
+.focus-body { transform-origin: 28px 40px; animation: focus-breathe 5s ease-in-out infinite; }
+@keyframes focus-aura { 0%, 100% { transform: scale(0.85); opacity: 0.08; } 50% { transform: scale(1.12); opacity: 0.22; } }
+@keyframes focus-breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.04) translateY(-0.5px); } }
+.focus-mote {
+  position: absolute; border-radius: 9999px; background: rgba(139, 92, 246, 0.35);
+  filter: blur(0.5px); animation: focus-mote 9s ease-in-out infinite;
+}
+.theme-dark .focus-mote { background: rgba(196, 181, 253, 0.45); }
+@keyframes focus-mote {
+  0% { transform: translateY(14px) scale(0.6); opacity: 0; }
+  30% { opacity: 1; }
+  100% { transform: translateY(-46px) scale(1); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) { .focus-aura, .focus-body, .focus-mote { animation: none; } }
+
+/* Loading placeholders: soft grey shapes with a light sweeping across */
+.clara-skel {
+  background: linear-gradient(90deg, #e4e7ed 0%, #e4e7ed 38%, #f3f4f8 50%, #e4e7ed 62%, #e4e7ed 100%);
+  background-size: 300% 100%;
+  animation: clara-skel 1.5s ease-in-out infinite;
+  border-radius: 8px;
+}
+.theme-dark .clara-skel {
+  background: linear-gradient(90deg, #232936 0%, #232936 38%, #2d3442 50%, #232936 62%, #232936 100%);
+  background-size: 300% 100%;
+}
+@keyframes clara-skel {
+  from { background-position: 100% 0; }
+  to { background-position: 0 0; }
+}
+@media (prefers-reduced-motion: reduce) { .clara-skel { animation: none; } }
+
+/* Top loading bar */
+.clara-topbar-progress {
+  background: linear-gradient(90deg, #7380b6, #9aa5d6 60%, #7380b6);
+  box-shadow: 0 0 10px rgba(115, 128, 182, 0.7), 0 0 4px rgba(115, 128, 182, 0.6);
+}
+/* Older pulse placeholders get the same sweeping light */
+.animate-pulse .bg-zinc-100, .animate-pulse .bg-zinc-200, .animate-pulse.bg-zinc-100 {
+  background-image: linear-gradient(90deg, transparent 0%, transparent 38%, rgba(255, 255, 255, 0.6) 50%, transparent 62%, transparent 100%);
+  background-size: 300% 100%;
+  animation: clara-skel 1.5s ease-in-out infinite;
+}
+.theme-dark .animate-pulse .bg-zinc-100, .theme-dark .animate-pulse .bg-zinc-200 {
+  background-image: linear-gradient(90deg, transparent 0%, transparent 38%, rgba(255, 255, 255, 0.05) 50%, transparent 62%, transparent 100%);
+}

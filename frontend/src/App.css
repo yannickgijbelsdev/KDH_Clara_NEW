@@ -1,0 +1,359 @@
+/* App-level custom styles */
+
+/* TinyMCE z-index fixes - must be higher than Radix Dialog (z-50 = 50) */
+.tox.tox-tinymce-aux {
+  z-index: 99999 !important;
+  position: fixed !important;
+}
+.tox .tox-dialog-wrap {
+  z-index: 99999 !important;
+}
+.tox .tox-dialog-wrap__backdrop {
+  z-index: 99998 !important;
+}
+.tox .tox-dialog {
+  z-index: 99999 !important;
+  pointer-events: auto !important;
+}
+.tox .tox-dialog__header,
+.tox .tox-dialog__body,
+.tox .tox-dialog__body-content,
+.tox .tox-dialog__footer {
+  pointer-events: auto !important;
+}
+/* Fix TinyMCE dialog inputs and buttons */
+.tox .tox-dialog input,
+.tox .tox-dialog textarea,
+.tox .tox-dialog select,
+.tox .tox-dialog button,
+.tox .tox-dialog .tox-textfield,
+.tox .tox-dialog .tox-listbox,
+.tox .tox-dialog .tox-button {
+  pointer-events: auto !important;
+  z-index: 99999 !important;
+}
+/* Fix dialog tabs */
+.tox .tox-dialog__body-nav,
+.tox .tox-dialog__body-nav-item {
+  pointer-events: auto !important;
+  cursor: pointer !important;
+}
+/* Fix for URL/source input in media dialog */
+.tox .tox-form__group {
+  pointer-events: auto !important;
+}
+.tox .tox-form__group input,
+.tox .tox-form__group .tox-textfield {
+  pointer-events: auto !important;
+}
+/* Ensure lock button in media dialog works */
+.tox .tox-lock {
+  pointer-events: auto !important;
+  cursor: pointer !important;
+}
+.tox .tox-menu {
+  z-index: 99999 !important;
+  pointer-events: auto !important;
+}
+.tox .tox-collection__item {
+  cursor: pointer !important;
+  pointer-events: auto !important;
+}
+.tox .tox-autocompleter {
+  z-index: 99999 !important;
+}
+/* Toolbar dropdown fixes */
+.tox .tox-listboxfield {
+  z-index: 99999 !important;
+}
+.tox .tox-listbox__select-label {
+  pointer-events: auto !important;
+}
+.tox .tox-collection {
+  pointer-events: auto !important;
+}
+.tox .tox-collection--list {
+  pointer-events: auto !important;
+}
+.tox .tox-collection__group {
+  pointer-events: auto !important;
+}
+/* Fix for selectbox/dropdown menus */
+.tox .tox-selectfield {
+  z-index: 99999 !important;
+  pointer-events: auto !important;
+}
+.tox .tox-selectfield select {
+  pointer-events: auto !important;
+}
+/* Fix for split buttons and their menus */
+.tox .tox-split-button__chevron {
+  pointer-events: auto !important;
+}
+.tox .tox-tbtn--select {
+  pointer-events: auto !important;
+}
+/* Ensure TinyMCE toolbar buttons are clickable */
+.tox .tox-tbtn {
+  pointer-events: auto !important;
+}
+.tox .tox-toolbar__primary {
+  pointer-events: auto !important;
+}
+.tox .tox-edit-area__iframe {
+  pointer-events: auto !important;
+}
+/* Force all tox menu items to be clickable */
+.tox [role="menuitem"],
+.tox [role="option"],
+.tox [role="listbox"] {
+  pointer-events: auto !important;
+  cursor: pointer !important;
+}
+/* Fix toolbar overflow menu */
+.tox .tox-toolbar__overflow {
+  z-index: 99999 !important;
+  pointer-events: auto !important;
+}
+.tox .tox-pop {
+  z-index: 99999 !important;
+}
+.tox .tox-pop__dialog {
+  pointer-events: auto !important;
+}
+/* Ensure dropdown items can be clicked through any overlays */
+body .tox.tox-tinymce-aux * {
+  pointer-events: auto !important;
+}
+/* Fix for file picker/browse button in dialogs */
+.tox .tox-browse-url {
+  pointer-events: auto !important;
+  cursor: pointer !important;
+}
+/* Ensure TinyMCE dialogs appear above everything and are fully interactive */
+.tox.tox-tinymce-aux .tox-dialog-wrap {
+  position: fixed !important;
+  top: 0 !important;
+  left: 0 !important;
+  right: 0 !important;
+  bottom: 0 !important;
+  z-index: 999999 !important;
+}
+.tox.tox-tinymce-aux .tox-dialog {
+  position: relative !important;
+  z-index: 999999 !important;
+}
+/* Force TinyMCE dialog inputs to be interactive */
+.tox.tox-tinymce-aux input,
+.tox.tox-tinymce-aux textarea,
+.tox.tox-tinymce-aux select,
+.tox.tox-tinymce-aux button {
+  pointer-events: auto !important;
+  position: relative !important;
+  z-index: 999999 !important;
+}
+
+/* Glassmorphism sidebar */
+.glass-sidebar {
+  background: rgba(0, 0, 0, 0.4);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  border-right: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+/* Card hover effects */
+.show-card {
+  transition: all 0.2s ease-out;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.show-card:hover {
+  border-color: rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.05);
+  transform: translateY(-2px);
+}
+
+/* Status badges */
+.status-draft {
+  background: rgba(113, 113, 122, 0.2);
+  color: #a1a1aa;
+}
+
+.status-scheduled {
+  background: rgba(139, 92, 246, 0.2);
+  color: #a78bfa;
+}
+
+.status-completed {
+  background: rgba(34, 197, 94, 0.2);
+  color: #4ade80;
+}
+
+/* Rundown item types */
+.type-music {
+  border-left: 3px solid #22c55e;
+}
+
+.type-talk {
+  border-left: 3px solid #8b5cf6;
+}
+
+.type-item {
+  border-left: 3px solid #7c1ac8;
+}
+
+.type-ad {
+  border-left: 3px solid #ef4444;
+}
+
+/* Button animations */
+.btn-primary {
+  transition: all 0.2s ease-out;
+}
+
+.btn-primary:hover {
+  transform: scale(1.02);
+  filter: brightness(1.1);
+}
+
+/* Input focus styles */
+input:focus, textarea:focus, select:focus {
+  outline: none;
+  box-shadow: 0 0 0 2px rgba(225, 29, 72, 0.3);
+}
+
+/* Drag handle cursor */
+.drag-handle {
+  cursor: grab;
+}
+
+.drag-handle:active {
+  cursor: grabbing;
+}
+
+
+/* Content Calendar Dark Mode Styles */
+.content-calendar .rbc-calendar {
+  background-color: transparent;
+}
+
+.content-calendar .rbc-month-view,
+.content-calendar .rbc-time-view {
+  background-color: #18181b;
+  border: 1px solid #27272a;
+  border-radius: 0.5rem;
+}
+
+.content-calendar .rbc-header {
+  background-color: #27272a;
+  border-bottom: 1px solid #3f3f46;
+  color: #a1a1aa;
+  padding: 8px;
+  font-weight: 500;
+}
+
+.content-calendar .rbc-header + .rbc-header {
+  border-left: 1px solid #3f3f46;
+}
+
+.content-calendar .rbc-day-bg {
+  background-color: #18181b;
+}
+
+.content-calendar .rbc-day-bg + .rbc-day-bg {
+  border-left: 1px solid #27272a;
+}
+
+.content-calendar .rbc-off-range-bg {
+  background-color: #0f0f0f;
+}
+
+.content-calendar .rbc-today {
+  background-color: rgba(139, 92, 246, 0.1);
+}
+
+.content-calendar .rbc-date-cell {
+  color: #e4e4e7;
+  padding: 4px 8px;
+}
+
+.content-calendar .rbc-date-cell.rbc-off-range {
+  color: #52525b;
+}
+
+.content-calendar .rbc-date-cell.rbc-now {
+  color: #8b5cf6;
+  font-weight: 600;
+}
+
+.content-calendar .rbc-month-row {
+  border-top: 1px solid #27272a;
+}
+
+.content-calendar .rbc-month-row + .rbc-month-row {
+  border-top: 1px solid #27272a;
+}
+
+.content-calendar .rbc-event {
+  border-radius: 4px;
+  padding: 2px 6px;
+  font-size: 12px;
+}
+
+.content-calendar .rbc-event-content {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.content-calendar .rbc-show-more {
+  color: #8b5cf6;
+  background: transparent;
+  font-size: 11px;
+}
+
+/* Week view styles */
+.content-calendar .rbc-time-header {
+  background-color: #27272a;
+}
+
+.content-calendar .rbc-time-content {
+  border-top: 1px solid #27272a;
+}
+
+.content-calendar .rbc-timeslot-group {
+  border-bottom: 1px solid #27272a;
+}
+
+.content-calendar .rbc-time-slot {
+  color: #71717a;
+}
+
+.content-calendar .rbc-time-gutter {
+  background-color: #18181b;
+}
+
+.content-calendar .rbc-day-slot .rbc-time-slot {
+  border-top: 1px solid #27272a;
+}
+
+.content-calendar .rbc-allday-cell {
+  background-color: #18181b;
+}
+
+
+/* Force embedded iframes/videos in the Video Endpoint preview to fill
+   their aspect-ratio container regardless of hardcoded width/height
+   attributes in the pasted embed HTML (Vimeo/YouTube snippets often
+   ship with height="450" which overflows the modal). */
+.clara-video-preview iframe,
+.clara-video-preview video,
+.clara-video-preview embed,
+.clara-video-preview object {
+  position: absolute;
+  inset: 0;
+  width: 100% !important;
+  height: 100% !important;
+  border: 0;
+  display: block;
+}

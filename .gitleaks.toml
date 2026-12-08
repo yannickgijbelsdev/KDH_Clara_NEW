@@ -1,0 +1,10 @@
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Vendored editor and lockfiles"
+paths = [
+  '''frontend/public/tinymce/''',
+  '''yarn\.lock''',
+  '''package-lock\.json''',
+]

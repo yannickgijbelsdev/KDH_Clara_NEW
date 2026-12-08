@@ -1,0 +1,20 @@
+{
+  "ignorePatterns": [
+    "frontend/public/**",
+    "frontend/public/tinymce/**",
+    "**/tinymce/**",
+    "**/public/tinymce/**",
+    "**/node_modules/**"
+  ],
+  "globals": {
+    "tinymce": "readonly",
+    "WorkerGlobalScope": "readonly"
+  },
+  "rules": {
+    "react-hooks/set-state-in-effect": "off",
+    "react-hooks/preserve-manual-memoization": "off",
+    "react-hooks/refs": "off",
+    "react-hooks/immutability": "off",
+    "no-undef": "off"
+  }
+}

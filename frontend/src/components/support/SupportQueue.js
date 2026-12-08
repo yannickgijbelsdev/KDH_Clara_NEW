@@ -1,0 +1,234 @@
+import { useCallback, useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import axios from 'axios';
+import { toast } from 'sonner';
+import { Loader2 } from 'lucide-react';
+import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover';
+import { Switch } from '../ui/switch';
+import { getAvatarUrl } from '../../utils/avatar';
+import { confirmAction } from '../../lib/dialogs';
+import { timeAgo } from '../../lib/inbox';
+
+const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
+
+export function KoodhMark({ className = 'w-5 h-5' }) {
+  return (
+    <svg viewBox="0 0 40 40" className={className} aria-hidden="true">
+      <path d="M26 8 13.5 20 26 32" fill="none" stroke="#004cb4" strokeWidth="5" strokeLinecap="square" />
+    </svg>
+  );
+}
+
+const STYLES = [
+  { id: 'banner', label: 'Banner', hint: 'A bar on top of Clara until people close it' },
+  { id: 'popup', label: 'Pop-up', hint: 'A window everyone sees right away' },
+  { id: 'login', label: 'After sign-in', hint: 'Shown once, the next time people sign in' },
+];
+
+const SEVERITIES = [
+  { id: 'info', label: 'Info', cls: 'bg-sky-500' },
+  { id: 'success', label: "What's new", cls: 'bg-emerald-500' },
+  { id: 'warning', label: 'Warning', cls: 'bg-amber-500' },
+  { id: 'maintenance', label: 'Maintenance', cls: 'bg-rose-500' },
+];
+
+function Row({ title, hint, checked, onChange, testid }) {
+  return (
+    <label className="flex items-center gap-3 py-2 cursor-pointer">
+      <span className="min-w-0 flex-1">
+        <span className="block text-[13px] text-zinc-900">{title}</span>
+        {hint && <span className="block text-[11px] text-zinc-500">{hint}</span>}
+      </span>
+      <Switch checked={checked} onCheckedChange={onChange} data-testid={testid} />
+    </label>
+  );
+}
+
+function Announce({ onSent }) {
+  const [sites, setSites] = useState([]);
+  const [form, setForm] = useState({ title: '', body: '', style: 'banner', severity: 'info', site_ids: [], ends_at: '', also_inbox: true });
+  const [sending, setSending] = useState(false);
+  const [list, setList] = useState([]);
+
+  const load = useCallback(() => axios.get(`${API}/support-staff/announcements`).then(({ data }) => setList(data.announcements || [])).catch(() => {}), []);
+  useEffect(() => {
+    axios.get(`${API}/main-sites`).then(({ data }) => setSites(Array.isArray(data) ? data : data.main_sites || [])).catch(() => {});
+    load();
+  }, [load]);
+
+  const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
+  const toggleSite = (id) => set('site_ids', form.site_ids.includes(id) ? form.site_ids.filter((x) => x !== id) : [...form.site_ids, id]);
+
+  const send = async () => {
+    const where = form.site_ids.length ? `${form.site_ids.length} site${form.site_ids.length === 1 ? '' : 's'}` : 'every site';
+    if (!await confirmAction({ title: `Send to ${where}?`, description: `“${form.title}” goes out as a ${STYLES.find((s) => s.id === form.style).label.toLowerCase()} to every user of ${where}.`, confirmLabel: 'Send' })) return;
+    setSending(true);
+    try {
+      await axios.post(`${API}/support-staff/announcements`, { ...form, ends_at: form.ends_at ? new Date(form.ends_at).toISOString() : null });
+      toast.success('Announcement sent');
+      setForm((f) => ({ ...f, title: '', body: '' }));
+      load();
+      onSent?.();
+    } catch (e) {
+      toast.error(e.response?.data?.detail || 'Could not send');
+    } finally { setSending(false); }
+  };
+
+  const end = async (a) => {
+    await axios.post(`${API}/support-staff/announcements/${a.id}/end`).catch(() => {});
+    load();
+  };
+
+  return (
+    <div className="space-y-3">
+      <input value={form.title} onChange={(e) => set('title', e.target.value)} maxLength={140} placeholder="Title, e.g. New: stock photos in the content library" className="w-full h-10 px-3.5 rounded-xl border border-zinc-200 bg-white text-sm text-zinc-900 focus:outline-none focus:ring-2 focus:ring-[#7380b6]/40" data-testid="announce-title" />
+      <textarea value={form.body} onChange={(e) => set('body', e.target.value)} rows={3} maxLength={2000} placeholder="Message" className="w-full px-3.5 py-2.5 rounded-xl border border-zinc-200 bg-white text-sm text-zinc-900 resize-none focus:outline-none focus:ring-2 focus:ring-[#7380b6]/40" data-testid="announce-body" />
+      <div className="grid grid-cols-3 gap-1.5">
+        {STYLES.map((s) => (
+          <button key={s.id} type="button" title={s.hint} onClick={() => set('style', s.id)} className={`h-9 rounded-xl text-xs font-medium ${form.style === s.id ? 'bg-zinc-900 text-white' : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200'}`}>{s.label}</button>
+        ))}
+      </div>
+      <p className="text-[11px] text-zinc-500 -mt-1">{STYLES.find((s) => s.id === form.style).hint}</p>
+      <div className="flex flex-wrap gap-1.5">
+        {SEVERITIES.map((s) => (
+          <button key={s.id} type="button" onClick={() => set('severity', s.id)} className={`h-7 px-2.5 rounded-full text-xs inline-flex items-center gap-1.5 ${form.severity === s.id ? 'bg-zinc-900 text-white' : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200'}`}>
+            <span className={`w-1.5 h-1.5 rounded-full ${s.cls}`} />{s.label}
+          </button>
+        ))}
+      </div>
+      <div>
+        <div className="text-[11px] font-medium text-zinc-500 mb-1">Sites</div>
+        <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto">
+          <button type="button" onClick={() => set('site_ids', [])} className={`h-7 px-2.5 rounded-full text-xs ${!form.site_ids.length ? 'bg-[#7380b6] text-white' : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200'}`}>All sites</button>
+          {sites.map((s) => (
+            <button key={s.id} type="button" onClick={() => toggleSite(s.id)} className={`h-7 px-2.5 rounded-full text-xs ${form.site_ids.includes(s.id) ? 'bg-[#7380b6] text-white' : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200'}`}>{s.name}</button>
+          ))}
+        </div>
+      </div>
+      <div className="flex items-center gap-2">
+        <label className="text-[11px] text-zinc-500 shrink-0">Show until</label>
+        <input type="datetime-local" value={form.ends_at} onChange={(e) => set('ends_at', e.target.value)} className="flex-1 h-8 px-2 rounded-lg border border-zinc-200 bg-white text-xs text-zinc-900" />
+      </div>
+      <Row title="Also put it in everyone's notifications" checked={form.also_inbox} onChange={(v) => set('also_inbox', v)} />
+      <button type="button" onClick={send} disabled={!form.title.trim() || sending} className="w-full h-10 rounded-full bg-[#7380b6] hover:bg-[#5f6ca3] text-white text-sm font-medium inline-flex items-center justify-center gap-2 disabled:opacity-40" data-testid="announce-send">
+        {sending ? <Loader2 className="w-4 h-4 animate-spin" /> : null} Send announcement
+      </button>
+      {list.length > 0 && (
+        <div className="pt-1">
+          <div className="text-[11px] font-semibold text-zinc-400 mb-1">Sent</div>
+          {list.slice(0, 6).map((a) => (
+            <div key={a.id} className="flex items-center gap-2 py-1.5">
+              <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${a.live ? 'bg-emerald-500' : 'bg-zinc-300'}`} />
+              <span className="min-w-0 flex-1">
+                <span className="block text-[13px] text-zinc-800 truncate">{a.title}</span>
+                <span className="block text-[11px] text-zinc-400">{STYLES.find((s) => s.id === a.style)?.label} · {a.site_names?.length ? a.site_names.join(', ') : 'All sites'} · {a.seen} closed · {timeAgo(a.created_at)}</span>
+              </span>
+              {a.live && <button type="button" onClick={() => end(a)} className="text-[11px] text-rose-600 hover:underline shrink-0">End</button>}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** The Koodh button above the avatar, for Koodh Support Staff only. */
+export default function SupportQueueButton() {
+  const navigate = useNavigate();
+  const [open, setOpen] = useState(false);
+  const [data, setData] = useState(null);
+  const [tab, setTab] = useState('queue');
+
+  const load = useCallback(() => axios.get(`${API}/support-staff/me`).then(({ data: d }) => setData(d)).catch(() => {}), []);
+  useEffect(() => { load(); const t = setInterval(load, 60000); return () => clearInterval(t); }, [load]);
+
+  const update = async (patch) => {
+    setData((d) => ({ ...d, queue: { ...d.queue, ...patch } }));
+    try {
+      await axios.put(`${API}/support-staff/me`, patch);
+      if (patch.signed_in !== undefined) toast.success(patch.signed_in ? 'Signed in to the Support Queue' : 'Signed out of the Support Queue');
+    } catch { load(); }
+  };
+
+  if (!data?.is_staff) return null;
+  const q = data.queue;
+  const waiting = data.stats?.waiting || 0;
+
+  return (
+    <Popover open={open} onOpenChange={(v) => { setOpen(v); if (v) load(); }}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          className="group relative w-11 h-11 rounded-full bg-white clara-soft flex items-center justify-center transition-transform hover:scale-105"
+          title={q.signed_in ? 'Signed in to Support Queue' : 'Signed out of Support Queue'}
+          data-testid="support-queue-btn"
+        >
+          <KoodhMark className={`w-6 h-6 ${q.signed_in ? '' : 'opacity-40 grayscale'}`} />
+          <span className={`absolute right-0 bottom-0 w-3 h-3 rounded-full ring-2 ring-white ${q.signed_in ? 'bg-emerald-500' : 'bg-zinc-300'}`} />
+          {waiting > 0 && q.signed_in && (
+            <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#7380b6] text-white text-[10px] font-bold flex items-center justify-center ring-2 ring-white">{waiting > 9 ? '9+' : waiting}</span>
+          )}
+          <span className="pointer-events-none absolute right-full mr-3 whitespace-nowrap rounded-full bg-zinc-900 text-white text-[11px] font-medium px-3 py-1.5 opacity-0 group-hover:opacity-100 transition-opacity">
+            {q.signed_in ? 'Signed in to Support Queue' : 'Signed out of Support Queue'}
+          </span>
+        </button>
+      </PopoverTrigger>
+      <PopoverContent side="left" align="end" sideOffset={14} className="w-[380px] max-h-[min(640px,85vh)] overflow-y-auto rounded-[24px] border border-zinc-200 bg-white p-0 shadow-[0_24px_60px_rgba(16,24,40,0.2)]" data-testid="support-queue-panel">
+        <div className="px-5 pt-5 pb-3 flex items-center gap-3">
+          <span className="w-10 h-10 rounded-2xl bg-[#004cb4]/10 flex items-center justify-center"><KoodhMark className="w-6 h-6" /></span>
+          <div className="flex-1 min-w-0">
+            <p className="text-sm font-semibold text-zinc-900">Koodh Support</p>
+            <p className={`text-[11px] ${q.signed_in ? 'text-emerald-600' : 'text-zinc-400'}`}>{q.signed_in ? 'Signed in to Support Queue' : 'Signed out of Support Queue'}</p>
+          </div>
+          <Switch checked={q.signed_in} onCheckedChange={(v) => update({ signed_in: v })} data-testid="queue-signed-in" />
+        </div>
+        <div className="px-5">
+          <div className="flex p-1 rounded-full bg-zinc-100">
+            {[['queue', 'Queue'], ['announce', 'Announce']].map(([id, label]) => (
+              <button key={id} type="button" onClick={() => setTab(id)} className={`flex-1 h-8 rounded-full text-[13px] font-medium inline-flex items-center justify-center gap-1.5 ${tab === id ? 'bg-white text-zinc-900 shadow-sm' : 'text-zinc-500 hover:text-zinc-900'}`} data-testid={`queue-tab-${id}`}>
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="px-5 py-4">
+          {tab === 'queue' ? (
+            <>
+              <div className="grid grid-cols-2 gap-2">
+                <div className="rounded-2xl bg-zinc-50 px-4 py-3"><div className="text-2xl font-semibold text-zinc-900">{data.stats.open}</div><div className="text-[11px] text-zinc-500">Open tickets</div></div>
+                <div className="rounded-2xl bg-zinc-50 px-4 py-3"><div className="text-2xl font-semibold text-zinc-900">{waiting}</div><div className="text-[11px] text-zinc-500">Waiting for a reply</div></div>
+              </div>
+              <button type="button" onClick={() => { setOpen(false); navigate('/network?section=support-tickets'); }} className="mt-3 w-full h-10 rounded-full bg-zinc-900 text-white text-sm font-medium inline-flex items-center justify-center gap-2">
+                Open the queue 
+              </button>
+              <div className="mt-4 text-[11px] font-semibold text-zinc-400">Tell me about tickets</div>
+              <div className="divide-y divide-zinc-100">
+                <Row title="In Clara" hint="Notifications and sound for new tickets and replies" checked={q.in_app} onChange={(v) => update({ in_app: v })} testid="queue-in-app" />
+                <Row title="By email" hint="A mail for every new ticket and reply" checked={q.email} onChange={(v) => update({ email: v })} testid="queue-email" />
+              </div>
+              {!q.signed_in && <p className="mt-2 text-[11px] text-amber-700">You won't get tickets while you're signed out of the queue.</p>}
+              {data.colleagues?.length > 0 && (
+                <>
+                  <div className="mt-4 text-[11px] font-semibold text-zinc-400">Colleagues</div>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    {data.colleagues.map((c) => (
+                      <span key={c.id} className="inline-flex items-center gap-1.5 h-8 pl-1 pr-3 rounded-full bg-zinc-50 text-xs text-zinc-700">
+                        <span className="relative">
+                          <img src={getAvatarUrl(c)} alt="" className="w-6 h-6 rounded-full object-cover" />
+                          <span className={`absolute -right-0.5 -bottom-0.5 w-2 h-2 rounded-full ring-2 ring-white ${c.signed_in ? 'bg-emerald-500' : 'bg-zinc-300'}`} />
+                        </span>
+                        {c.name?.split(' ')[0]}
+                      </span>
+                    ))}
+                  </div>
+                </>
+              )}
+            </>
+          ) : (
+            <Announce />
+          )}
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+}
