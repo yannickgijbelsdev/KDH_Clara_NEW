@@ -2,7 +2,8 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { useLocation } from 'react-router-dom';
-import { Code2, X, Trash2, Download, Copy, Maximize2, Minimize2, RotateCw, Search } from 'lucide-react';
+import { X, Trash2, Download, Copy, Maximize2, Minimize2, RotateCw, Search, PanelBottom } from 'lucide-react';
+import { KoodhMark } from '../support/SupportQueue';
 import { toast } from 'sonner';
 import { useAuth } from '../../context/AuthContext';
 import {
@@ -27,13 +28,16 @@ export function DevModeButton({ className = '' }) {
       type="button"
       onClick={() => toggle(!on, user)}
       aria-pressed={on}
-      title={on ? 'Development mode is on (Ctrl+Shift+D)' : 'Turn on development mode (Ctrl+Shift+D)'}
-      className={`w-11 h-11 rounded-2xl flex items-center justify-center shadow-[0_10px_24px_rgba(15,23,42,0.18)] transition-colors ${
-        on ? 'bg-amber-400 text-zinc-900' : 'bg-white text-zinc-600 hover:text-zinc-900'
+      aria-label={on ? 'Turn off development mode' : 'Turn on development mode'}
+      title={on ? 'Development mode is on (Ctrl+Shift+D)' : 'Development mode (Ctrl+Shift+D)'}
+      className={`relative w-12 h-14 rounded-2xl flex flex-col items-center justify-center gap-0.5 shadow-[0_10px_24px_rgba(15,23,42,0.18)] transition-colors ${
+        on ? 'bg-orange-50 ring-2 ring-orange-400' : 'bg-white hover:bg-orange-50'
       } ${className}`}
       data-testid="dev-mode-toggle"
     >
-      <Code2 className="w-5 h-5" strokeWidth={2} />
+      <KoodhMark className="w-6 h-6" color="#f97316" />
+      <span className={`text-[10px] font-bold leading-none ${on ? 'text-orange-600' : 'text-zinc-500'}`}>Dev</span>
+      {on && <span className="absolute -top-1 -right-1 w-3 h-3 rounded-full bg-orange-500 ring-2 ring-white" />}
     </button>
   );
 }
@@ -139,18 +143,32 @@ export default function DevModeLayer() {
       )}
       {on && (
         <>
-          {/* The notice: always visible while the mode is on */}
-          <div className="fixed top-0 inset-x-0 z-[9995] h-7 flex items-center justify-center gap-3 text-[12px] font-semibold text-zinc-900 bg-amber-400/95 bg-[repeating-linear-gradient(135deg,rgba(0,0,0,0.06)_0_10px,transparent_10px_20px)] shadow-sm"
-            role="status" data-testid="dev-mode-banner">
-            <Code2 className="w-3.5 h-3.5" />
-            Development mode — network, console and socket traffic is being recorded on this device
-            {errorsCount > 0 && <span className="px-2 h-5 inline-flex items-center rounded-full bg-zinc-900 text-amber-300 text-[11px]">{errorsCount} error{errorsCount === 1 ? '' : 's'}</span>}
-            <button type="button" onClick={() => setOpen((o) => !o)} className="ml-1 px-2 h-5 rounded-full bg-zinc-900/10 hover:bg-zinc-900/20">{open ? 'Hide panel' : 'Show panel'}</button>
-            <button type="button" onClick={() => toggle(false, user)} className="px-2 h-5 rounded-full bg-zinc-900 text-amber-300 hover:bg-zinc-800" data-testid="dev-mode-off">Turn off</button>
+          {/* The notice, in the same style as the announcement banners */}
+          <div
+            className="fixed z-[9995] top-3 left-1/2 -translate-x-1/2 w-[calc(100vw-32px)] max-w-xl rounded-full bg-white clara-soft shadow-[0_18px_50px_rgba(16,24,40,0.16)] pl-2 pr-2 py-2 flex items-center gap-3"
+            role="status" data-testid="dev-mode-banner"
+          >
+            <span className="shrink-0 h-8 px-3 rounded-full text-[11px] font-semibold inline-flex items-center gap-1.5 bg-orange-100 text-orange-700">
+              <KoodhMark className="w-3.5 h-3.5" color="#ea580c" />Development mode
+            </span>
+            <p className="min-w-0 flex-1 text-[13px] text-zinc-800 truncate" title="Network, console and socket traffic is recorded on this device">
+              <span className="font-semibold">Recording</span><span className="text-zinc-500"> — network, console and sockets, on this device</span>
+            </p>
+            {errorsCount > 0 && (
+              <button type="button" onClick={() => { setOpen(true); setOnlyErrors(true); }} className="shrink-0 h-8 px-3 rounded-full bg-rose-100 text-rose-700 text-xs font-semibold">
+                {errorsCount} error{errorsCount === 1 ? '' : 's'}
+              </button>
+            )}
+            <button type="button" onClick={() => setOpen((o) => !o)} className="shrink-0 h-8 px-3 rounded-full bg-zinc-900 text-white text-xs font-medium inline-flex items-center gap-1" data-testid="dev-mode-panel-toggle">
+              <PanelBottom className="w-3.5 h-3.5" />{open ? 'Hide' : 'Panel'}
+            </button>
+            <button type="button" onClick={() => toggle(false, user)} className="shrink-0 w-8 h-8 rounded-full flex items-center justify-center text-zinc-400 hover:bg-zinc-100" aria-label="Turn off development mode" title="Turn off development mode" data-testid="dev-mode-off">
+              <X className="w-4 h-4" />
+            </button>
           </div>
 
           {open && (
-            <div className={`fixed inset-x-3 bottom-3 z-[9994] ${big ? 'top-10' : 'h-[42vh]'} rounded-[22px] bg-[#0d1017] text-zinc-200 border border-white/10 shadow-[0_24px_80px_rgba(0,0,0,0.5)] flex flex-col overflow-hidden font-mono text-[12px]`}
+            <div className={`fixed inset-x-3 bottom-3 z-[9994] ${big ? 'top-20' : 'h-[42vh]'} rounded-[22px] bg-[#0d1017] text-zinc-200 border border-white/10 shadow-[0_24px_80px_rgba(0,0,0,0.5)] flex flex-col overflow-hidden font-mono text-[12px]`}
               data-testid="dev-mode-panel">
               <div className="flex items-center gap-1 px-3 h-11 border-b border-white/10 shrink-0 font-sans">
                 {TABS.map((t) => (

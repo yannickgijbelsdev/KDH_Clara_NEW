@@ -245,6 +245,7 @@ export function setDevMode(on, allowed = true) {
   enabled = next;
   try { next ? localStorage.setItem(KEY, '1') : localStorage.removeItem(KEY); } catch { /* storage off */ }
   if (next) install(); else uninstall();
+  document.documentElement.classList.toggle('clara-dev-on', next);
   window.dispatchEvent(new CustomEvent('clara-dev-mode', { detail: next }));
   emit();
 }
@@ -276,4 +277,5 @@ export function asCurl(e) {
 if (typeof window !== 'undefined' && savedDevMode()) {
   enabled = true;
   install();
+  document.documentElement.classList.add('clara-dev-on');
 }

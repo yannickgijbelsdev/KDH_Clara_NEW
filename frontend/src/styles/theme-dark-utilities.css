@@ -213,3 +213,9 @@
 .theme-dark .hover\:bg-zinc-50\/60:hover{background-color:rgb(27 32 41 / 0.6)}
 .theme-dark .hover\:bg-rose-100:hover{background-color:rgb(244 63 94 / 0.2)}
 .theme-dark .hover\:bg-amber-200:hover{background-color:rgb(245 158 11 / 0.28)}
+/* Development mode (orange) */
+.theme-dark .bg-orange-50{background-color:rgb(249 115 22 / 0.12)}
+.theme-dark .bg-orange-100{background-color:rgb(249 115 22 / 0.18)}
+.theme-dark .hover\:bg-orange-50:hover{background-color:rgb(249 115 22 / 0.12)}
+.theme-dark .text-orange-700{color:rgb(253 186 116)}
+.theme-dark .text-orange-600{color:rgb(251 146 60)}

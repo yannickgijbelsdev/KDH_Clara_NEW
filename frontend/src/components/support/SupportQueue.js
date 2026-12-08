@@ -11,10 +11,10 @@ import { timeAgo } from '../../lib/inbox';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
-export function KoodhMark({ className = 'w-5 h-5' }) {
+export function KoodhMark({ className = 'w-5 h-5', color = '#004cb4' }) {
   return (
     <svg viewBox="0 0 40 40" className={className} aria-hidden="true">
-      <path d="M26 8 13.5 20 26 32" fill="none" stroke="#004cb4" strokeWidth="5" strokeLinecap="square" />
+      <path d="M26 8 13.5 20 26 32" fill="none" stroke={color} strokeWidth="5" strokeLinecap="square" />
     </svg>
   );
 }

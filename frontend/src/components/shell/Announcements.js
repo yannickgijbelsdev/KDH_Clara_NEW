@@ -75,7 +75,7 @@ export default function Announcements() {
             initial={{ x: '-50%', y: -20, opacity: 0 }}
             animate={{ x: '-50%', y: 0, opacity: 1 }}
             exit={{ x: '-50%', y: -20, opacity: 0 }}
-            className="fixed z-[95] top-3 left-1/2 w-[calc(100vw-32px)] max-w-xl rounded-full bg-white clara-soft shadow-[0_18px_50px_rgba(16,24,40,0.16)] pl-2 pr-2 py-2 flex items-center gap-3"
+            className="fixed z-[95] top-3 [.clara-dev-on_&]:top-[68px] left-1/2 w-[calc(100vw-32px)] max-w-xl rounded-full bg-white clara-soft shadow-[0_18px_50px_rgba(16,24,40,0.16)] pl-2 pr-2 py-2 flex items-center gap-3"
             data-testid="announcement-banner"
           >
             <span className={`shrink-0 h-8 px-3 rounded-full text-[11px] font-semibold inline-flex items-center gap-1.5 ${LOOK[banner.severity]?.chip || LOOK.info.chip}`}>
