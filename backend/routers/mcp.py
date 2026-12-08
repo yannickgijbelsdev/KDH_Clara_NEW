@@ -40,7 +40,10 @@ INSTRUCTIONS = (
     "Clara manages radio stations and their websites: shows and schedules, "
     "articles in the content library, and the sites a user has access to. "
     "Call list_sites first; other tools take a site slug from that list. "
-    "New articles are always saved as drafts for a person to review."
+    "create_draft saves a new article as a draft. publish_article puts an article "
+    "live on the site; only site admins and news admins may do that, and the "
+    "article needs a featured image with a photo credit (give image_url and "
+    "image_credit to create_draft). Only publish when the user asks for it."
 )
 
 
@@ -98,6 +101,39 @@ async def create_token(data: TokenCreate, request: Request, current_user: dict =
     return {**doc, "token": token, "url": f"{base}/api/mcp/c/{token}", "endpoint": f"{base}/api/mcp"}
 
 
+ACTIVE_SECONDS = 120
+
+
+@mcp_router.get("/status")
+async def mcp_status(current_user: dict = Depends(get_current_user)):
+    """For the header: is a connector set up, which apps use it, is one busy right now."""
+    now = datetime.now(timezone.utc)
+    tokens = await db.mcp_tokens.find(
+        {"user_id": current_user["id"]}, {"_id": 0, "token_hash": 0}
+    ).to_list(MAX_TOKENS_PER_USER)
+    live = [t for t in tokens if not t.get("expires_at") or t["expires_at"] > now.isoformat()]
+    recent = await db.mcp_activity.find({"user_id": current_user["id"]}, {"_id": 0}).sort("at", -1).to_list(8)
+    since = (now - timedelta(seconds=ACTIVE_SECONDS)).isoformat()
+    active = [r for r in recent if r["at"] >= since]
+    clients = sorted({t.get("client") for t in live if t.get("client")})
+    return {
+        "enabled": bool(live),
+        "clients": clients,
+        "connectors": [{"id": t["id"], "name": t.get("name"), "client": t.get("client"), "last_used_at": t.get("last_used_at"),
+                        "expires_at": t.get("expires_at")} for t in live],
+        "active": bool(active),
+        "active_client": active[0]["client"] if active else None,
+        "recent": recent,
+    }
+
+
+@mcp_router.get("/activity")
+async def mcp_activity(limit: int = 200, current_user: dict = Depends(get_current_user)):
+    limit = max(1, min(limit, ACTIVITY_KEEP))
+    items = await db.mcp_activity.find({"user_id": current_user["id"]}, {"_id": 0}).sort("at", -1).to_list(limit)
+    return {"items": items}
+
+
 @mcp_router.delete("/tokens/{token_id}")
 async def delete_token(token_id: str, current_user: dict = Depends(get_current_user)):
     res = await db.mcp_tokens.delete_one({"id": token_id, "user_id": current_user["id"]})
@@ -107,6 +143,11 @@ async def delete_token(token_id: str, current_user: dict = Depends(get_current_u
 
 
 async def _user_for_token(token: str) -> Optional[dict]:
+    found = await _token_and_user(token)
+    return found[1] if found else None
+
+
+async def _token_and_user(token: str):
     if not token or not token.startswith("clr_"):
         return None
     doc = await db.mcp_tokens.find_one({"token_hash": _hash(token)})
@@ -125,7 +166,7 @@ async def _user_for_token(token: str) -> Optional[dict]:
     await db.mcp_tokens.update_one(
         {"id": doc["id"]}, {"$set": {"last_used_at": datetime.now(timezone.utc).isoformat()}}
     )
-    return user
+    return doc, user
 
 
 # ── Access helpers ───────────────────────────────────────────────────
@@ -274,6 +315,9 @@ async def tool_create_draft(user: dict, args: dict) -> Any:
     if not title:
         raise ToolError("A title is required.")
     now = datetime.now(timezone.utc).isoformat()
+    image_url = (args.get("image_url") or "").strip()
+    if image_url and not re.match(r"^https://[^\s]+$", image_url):
+        raise ToolError("image_url must be an https:// link to the photo.")
     doc = {
         "id": str(uuid.uuid4()),
         "title": title[:300],
@@ -290,6 +334,8 @@ async def tool_create_draft(user: dict, args: dict) -> Any:
         "created_at": now,
         "updated_at": now,
     }
+    if image_url:
+        doc["featured_image"] = {"url": image_url, "photo_credit": (args.get("image_credit") or "").strip()[:200]}
     await db.content_items.insert_one(dict(doc))
     base = os.environ.get("PUBLIC_APP_URL") or os.environ.get("REACT_APP_BACKEND_URL") or ""
     return {
@@ -297,6 +343,42 @@ async def tool_create_draft(user: dict, args: dict) -> Any:
         "status": "draft",
         "open_in_clara": f"{base.rstrip('/')}/{site.get('slug')}/content/{doc['id']}" if base else None,
         "note": "Saved as a draft. Someone still has to review and publish it in Clara.",
+    }
+
+
+PUBLISH_ROLES = {"admin", "news_admin"}
+
+
+async def tool_publish_article(user: dict, args: dict) -> Any:
+    """Put an article live on the site (Clara News API), like Publish in Clara."""
+    from routers.content import _content_has_any_image, _content_has_missing_image_attribution
+    site = await _site(user, args.get("site"))
+    if site.get("role") not in PUBLISH_ROLES:
+        raise ToolError("Only site admins and news admins can publish. Save it as a draft and ask one of them.")
+    item = await db.content_items.find_one({"id": args.get("id"), "main_site_id": site["id"], "deleted_at": None})
+    if not item:
+        raise ToolError("Article not found on this site.")
+    if item.get("status") == "published":
+        return {"id": item["id"], "status": "published", "note": "It was already published."}
+    if not await _content_has_any_image(item):
+        raise ToolError("Add a featured image first: create_draft with image_url and image_credit, or add one in Clara.")
+    if _content_has_missing_image_attribution(item):
+        raise ToolError("An image in this article has no photo credit. Add the credit in Clara (Image rights) first.")
+    now = datetime.now(timezone.utc).isoformat()
+    update = {"status": "published", "published_at": now, "clara_published_at": now, "updated_at": now,
+              "published_via": "mcp", "published_by": user["id"]}
+    if item.get("approval_status") != "approved":
+        # Publishing is approving: only people who may approve get here.
+        update.update(approval_status="approved", approved_by=user["id"], approved_at=now,
+                      approval_notes="Approved and published through an AI connector")
+    if not item.get("slug"):
+        update["slug"] = re.sub(r"[^a-z0-9]+", "-", (item.get("title") or item["id"]).lower()).strip("-") or item["id"]
+    await db.content_items.update_one({"id": item["id"]}, {"$set": update})
+    base = os.environ.get("PUBLIC_APP_URL") or os.environ.get("REACT_APP_BACKEND_URL") or ""
+    return {
+        "id": item["id"], "status": "published", "published_at": now,
+        "public_api": f"/api/news/articles/{update.get('slug') or item.get('slug')}",
+        "open_in_clara": f"{base.rstrip('/')}/{site.get('slug')}/content/{item['id']}" if base else None,
     }
 
 
@@ -358,8 +440,21 @@ TOOLS = {
                 "title": {"type": "string"},
                 "body": {"type": "string", "description": "Article text. Plain text with blank lines between paragraphs, or HTML."},
                 "excerpt": {"type": "string", "description": "Short intro shown in lists and previews"},
+                "image_url": {"type": "string", "description": "Optional https link to the featured photo (needed to publish)"},
+                "image_credit": {"type": "string", "description": "Photo credit / source for that photo (needed to publish)"},
             },
             "required": ["site", "title", "body"],
+        },
+        "readOnly": False,
+    },
+    "publish_article": {
+        "fn": tool_publish_article,
+        "description": "Publish an article so it goes live on the site. Site admins and news admins only; "
+                       "needs a featured image with a photo credit. Only when the user asks to publish.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"site": SITE_ARG, "id": {"type": "string", "description": "Article id (from create_draft or search_content)"}},
+            "required": ["site", "id"],
         },
         "readOnly": False,
     },
@@ -373,7 +468,8 @@ def _tool_list() -> list:
             "name": name,
             "description": t["description"],
             "inputSchema": t["inputSchema"],
-            "annotations": {"readOnlyHint": t["readOnly"], "destructiveHint": False, "openWorldHint": False},
+            "annotations": {"readOnlyHint": t["readOnly"], "destructiveHint": False,
+                            "openWorldHint": name == "publish_article"},
         })
     return out
 
@@ -384,13 +480,68 @@ def _error(id_, code: int, message: str) -> dict:
     return {"jsonrpc": "2.0", "id": id_, "error": {"code": code, "message": message}}
 
 
-async def _handle(user: dict, msg: dict) -> Optional[dict]:
+def client_label(name: str = "", agent: str = "") -> str:
+    """Which AI app is calling: from clientInfo.name or the User-Agent."""
+    text = f"{name} {agent}".lower()
+    if "claude" in text or "anthropic" in text:
+        return "Claude"
+    if "openai" in text or "chatgpt" in text:
+        return "ChatGPT"
+    return (name or "").strip()[:40] or "AI app"
+
+
+def _summary(tool: str, args: dict) -> str:
+    """A short, human line of what was asked, for the header and the log."""
+    a = args or {}
+    site = a.get("site")
+    parts = {
+        "list_sites": "Listed your sites",
+        "get_schedule": f"Schedule of {site} for {a.get('date') or 'today'}" + (f" (+{a['days'] - 1} days)" if (a.get("days") or 1) > 1 else ""),
+        "search_content": f"Searched {site}" + (f" for “{a['query']}”" if a.get("query") else "") + (f" ({a['status']})" if a.get("status") else ""),
+        "get_article": f"Read an article on {site}",
+        "create_draft": f"Saved a draft on {site}: “{(a.get('title') or '')[:80]}”",
+        "publish_article": f"Published an article on {site}",
+    }
+    return parts.get(tool) or tool
+
+
+ACTIVITY_KEEP = 500
+
+
+async def _log_activity(user: dict, token_doc: dict, client: str, tool: str, args: dict, ok: bool, error: str, ms: int, result: Any):
+    safe_args = {k: (v[:200] + "…" if isinstance(v, str) and len(v) > 200 else v) for k, v in (args or {}).items()}
+    doc = {
+        "id": str(uuid.uuid4()), "user_id": user["id"], "token_id": token_doc.get("id"),
+        "token_name": token_doc.get("name"), "client": client, "tool": tool,
+        "summary": _summary(tool, args), "args": safe_args, "ok": ok, "error": error[:300] if error else None,
+        "ms": ms, "at": datetime.now(timezone.utc).isoformat(),
+    }
+    if isinstance(result, dict) and result.get("id"):
+        doc["article_id"] = result["id"]
+    try:
+        await db.mcp_activity.insert_one(doc)
+        if await db.mcp_activity.count_documents({"user_id": user["id"]}) > ACTIVITY_KEEP + 50:
+            old = await db.mcp_activity.find({"user_id": user["id"]}, {"_id": 0, "id": 1}).sort("at", -1).skip(ACTIVITY_KEEP).to_list(1000)
+            await db.mcp_activity.delete_many({"id": {"$in": [o["id"] for o in old]}})
+    except Exception:
+        log.warning("Could not log MCP activity", exc_info=True)
+
+
+async def _handle(user: dict, msg: dict, ctx: Optional[dict] = None) -> Optional[dict]:
     if not isinstance(msg, dict) or msg.get("jsonrpc") != "2.0" or "method" not in msg:
         return _error(msg.get("id") if isinstance(msg, dict) else None, -32600, "Invalid request")
     method, id_, params = msg["method"], msg.get("id"), msg.get("params") or {}
     is_notification = "id" not in msg
 
+    ctx = ctx or {}
     if method == "initialize":
+        info = params.get("clientInfo") or {}
+        label = client_label(info.get("name", ""), ctx.get("agent", ""))
+        ctx["client"] = label
+        if ctx.get("token"):
+            await db.mcp_tokens.update_one({"id": ctx["token"]["id"]}, {"$set": {
+                "client": label, "client_name": (info.get("name") or "")[:60], "client_version": (info.get("version") or "")[:30],
+                "client_seen_at": datetime.now(timezone.utc).isoformat()}})
         asked = params.get("protocolVersion")
         version = asked if asked in PROTOCOL_VERSIONS else PROTOCOL_VERSIONS[0]
         result = {
@@ -407,17 +558,26 @@ async def _handle(user: dict, msg: dict) -> Optional[dict]:
         tool = TOOLS.get(params.get("name"))
         if not tool:
             return _error(id_, -32602, f"Unknown tool: {params.get('name')}")
+        started = datetime.now(timezone.utc)
+        args = params.get("arguments") or {}
+        data, err = None, ""
         try:
-            data = await tool["fn"](user, params.get("arguments") or {})
+            data = await tool["fn"](user, args)
             result = {
                 "content": [{"type": "text", "text": json.dumps(data, ensure_ascii=False, indent=1, default=str)}],
                 "isError": False,
             }
         except ToolError as e:
+            err = str(e)
             result = {"content": [{"type": "text", "text": str(e)}], "isError": True}
         except Exception:
             log.exception("MCP tool %s failed", params.get("name"))
+            err = "Something went wrong in Clara."
             result = {"content": [{"type": "text", "text": "Something went wrong in Clara. Try again."}], "isError": True}
+        if ctx.get("token") is not None:
+            ms = int((datetime.now(timezone.utc) - started).total_seconds() * 1000)
+            client = ctx.get("client") or ctx["token"].get("client") or client_label("", ctx.get("agent", ""))
+            await _log_activity(user, ctx["token"], client, params.get("name"), args, not err, err, ms, data)
     elif method.startswith("notifications/"):
         return None
     else:
@@ -427,7 +587,8 @@ async def _handle(user: dict, msg: dict) -> Optional[dict]:
 
 
 async def _serve(request: Request, token: str):
-    user = await _user_for_token(token)
+    found = await _token_and_user(token)
+    user = found[1] if found else None
     if not user:
         return JSONResponse(
             status_code=401,
@@ -438,10 +599,11 @@ async def _serve(request: Request, token: str):
     except Exception:
         return JSONResponse(status_code=400, content=_error(None, -32700, "Parse error"))
 
+    ctx = {"token": found[0], "agent": request.headers.get("user-agent", "")}
     if isinstance(body, list):
-        replies = [r for r in [await _handle(user, m) for m in body] if r is not None]
+        replies = [r for r in [await _handle(user, m, ctx) for m in body] if r is not None]
         return JSONResponse(replies) if replies else Response(status_code=202)
-    reply = await _handle(user, body)
+    reply = await _handle(user, body, ctx)
     return JSONResponse(reply) if reply is not None else Response(status_code=202)
 
 

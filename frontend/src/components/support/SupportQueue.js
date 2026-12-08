@@ -137,6 +137,7 @@ function Announce({ onSent }) {
 export default function SupportQueueButton() {
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
+  const [tab, setTab] = useState('queue');
   const data = useSupportQueue(true);
   const { subscribe } = useInbox();
   // A ticket notification: update the count right away.

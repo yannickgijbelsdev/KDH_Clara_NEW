@@ -1,4 +1,5 @@
 /* eslint-disable */
+import McpIndicator from './shell/McpIndicator';
 import { Suspense, useState, useEffect, useCallback, useRef } from 'react';
 import LoadingSkeleton, { ShellSkeleton } from './shell/LoadingSkeleton';
 import { Outlet, NavLink, useNavigate, useLocation, useParams } from 'react-router-dom';
@@ -1237,6 +1238,7 @@ const MainSiteDashboardContent = () => {
 
           {/* Status Icons */}
           <div className="flex items-center gap-1.5 flex-shrink-0">
+            <McpIndicator />
             {/* Clara Global Protect — only show when firewall is active (icon-only, like Clara Enterprise) */}
             {firewallActive && (
               <div className="relative group" data-testid="global-protect-icon">
