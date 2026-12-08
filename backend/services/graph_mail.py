@@ -25,14 +25,27 @@ def _authority(tenant: str) -> str:
     return f"https://login.microsoftonline.com/{tenant or 'common'}/oauth2/v2.0"
 
 
-async def app_credentials() -> dict:
-    """Server env first (so admins only have to sign in), then a saved override."""
+GLOBAL = {"main_site_id": {"$exists": False}}
+
+
+async def app_credentials(main_site_id: Optional[str] = None) -> dict:
+    """The Microsoft app to sign in with.
+
+    For a site: that site's own app (each organisation registers its own).
+    Clara-wide: server env first (so admins only have to sign in), then a saved override.
+    """
+    if main_site_id:
+        doc = await db.notification_config.find_one({"type": "graph_app", "main_site_id": main_site_id}, {"_id": 0}) or {}
+        if doc.get("client_id") and doc.get("client_secret"):
+            return {"client_id": doc["client_id"], "client_secret": decrypt(doc["client_secret"]),
+                    "tenant": doc.get("tenant") or "common", "source": "site", "main_site_id": main_site_id}
+        return {}
     cid = os.environ.get("MS_GRAPH_CLIENT_ID", "")
     secret = os.environ.get("MS_GRAPH_CLIENT_SECRET", "")
     tenant = os.environ.get("MS_GRAPH_TENANT", "common")
     if cid and secret:
         return {"client_id": cid, "client_secret": secret, "tenant": tenant, "source": "server"}
-    doc = await db.notification_config.find_one({"type": "graph_app"}, {"_id": 0}) or {}
+    doc = await db.notification_config.find_one({"type": "graph_app", **GLOBAL}, {"_id": 0}) or {}
     if doc.get("client_id") and doc.get("client_secret"):
         return {
             "client_id": doc["client_id"],
@@ -44,16 +57,37 @@ async def app_credentials() -> dict:
 
 
 async def graph_connection() -> Optional[dict]:
-    doc = await db.notification_config.find_one({"type": "graph_mail"}, {"_id": 0})
+    doc = await db.notification_config.find_one({"type": "graph_mail", **GLOBAL}, {"_id": 0})
     return doc if doc and doc.get("refresh_token") and doc.get("active", True) else None
 
 
+async def personal_connection(user_id: str) -> Optional[dict]:
+    """Someone's own Microsoft 365 sign-in: their Clara emails come through their mailbox."""
+    doc = await db.notification_config.find_one({"type": "graph_user", "user_id": user_id}, {"_id": 0})
+    return doc if doc and doc.get("refresh_token") and doc.get("active", True) else None
+
+
+async def personal_connection_for_email(email: str) -> Optional[dict]:
+    if not email:
+        return None
+    user = await db.users.find_one({"email": email.strip().lower()}, {"_id": 0, "id": 1})
+    if not user:
+        user = await db.users.find_one({"email": email.strip()}, {"_id": 0, "id": 1})
+    return await personal_connection(user["id"]) if user else None
+
+
 async def get_mail_config() -> Optional[dict]:
-    """The mail setup Clara should use right now: Microsoft Graph when connected, else SMTP."""
+    """The mail setup Clara should use right now: Microsoft Graph when connected, else SMTP.
+    With neither but people who connected their own Microsoft 365, mail to them still goes out."""
     graph = await graph_connection()
     if graph:
         return {**graph, "provider": "graph"}
-    return await db.notification_config.find_one({"type": "smtp"}, {"_id": 0})
+    smtp = await db.notification_config.find_one({"type": "smtp"}, {"_id": 0})
+    if smtp:
+        return smtp
+    if await db.notification_config.find_one({"type": "graph_user", "active": {"$ne": False}}, {"_id": 1}):
+        return {"provider": "personal_only"}
+    return None
 
 
 def mail_ready(config: Optional[dict]) -> bool:
@@ -61,6 +95,8 @@ def mail_ready(config: Optional[dict]) -> bool:
         return False
     if config.get("provider") == "graph":
         return bool(config.get("refresh_token"))
+    if config.get("provider") == "personal_only":
+        return True
     return bool(config.get("password"))
 
 
@@ -107,12 +143,19 @@ async def exchange_code(creds: dict, code: str, redirect_uri: str) -> dict:
     }
 
 
+def _doc_filter(config: dict) -> dict:
+    """Where this connection is stored: someone's own one, or Clara's."""
+    if config.get("type") == "graph_user":
+        return {"type": "graph_user", "user_id": config["user_id"]}
+    return {"type": "graph_mail", **GLOBAL}
+
+
 async def _access_token(config: dict) -> str:
     expires = config.get("expires_at")
     if config.get("access_token") and expires and datetime.fromisoformat(expires) > datetime.now(timezone.utc):
         return decrypt(config["access_token"])
 
-    creds = await app_credentials()
+    creds = await app_credentials(config.get("main_site_id") if config.get("type") == "graph_user" else None)
     if not creds:
         raise RuntimeError("Microsoft app is not configured")
     async with httpx.AsyncClient(timeout=TIMEOUT) as client:
@@ -125,7 +168,7 @@ async def _access_token(config: dict) -> str:
         })
     if resp.status_code >= 400:
         err = (resp.json() or {}).get("error_description", resp.text)[:300] if resp.content else resp.text
-        await db.notification_config.update_one({"type": "graph_mail"}, {"$set": {"last_error": err}})
+        await db.notification_config.update_one(_doc_filter(config), {"$set": {"last_error": err}})
         raise RuntimeError(f"Microsoft sign-in expired: {err}")
     tokens = resp.json()
     update = {
@@ -136,7 +179,7 @@ async def _access_token(config: dict) -> str:
     # Microsoft rotates refresh tokens; keep the newest one.
     if tokens.get("refresh_token"):
         update["refresh_token"] = encrypt(tokens["refresh_token"])
-    await db.notification_config.update_one({"type": "graph_mail"}, {"$set": update})
+    await db.notification_config.update_one(_doc_filter(config), {"$set": update})
     config.update(update)
     return tokens["access_token"]
 
@@ -160,7 +203,7 @@ async def send_via_graph(config: dict, to_email: str, subject: str, html_body: s
             return True
         detail = resp.text[:300]
         log.error("Graph sendMail failed for %s (%s): %s", to_email, resp.status_code, detail)
-        await db.notification_config.update_one({"type": "graph_mail"}, {"$set": {"last_error": detail}})
+        await db.notification_config.update_one(_doc_filter(config), {"$set": {"last_error": detail}})
         return False
     except Exception as e:
         log.error("Graph mail to %s failed: %s", to_email, e)

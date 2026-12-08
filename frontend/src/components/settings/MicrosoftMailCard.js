@@ -19,7 +19,15 @@ function MicrosoftLogo({ className = 'w-5 h-5' }) {
   );
 }
 
-export default function MicrosoftMailCard({ onChange }) {
+/**
+ * Microsoft 365 for Clara's email.
+ * - default: Clara's own sending mailbox (system admins, Network → Notifications)
+ * - personal: per organisation (site) one Microsoft app, set up once by anyone on
+ *   the site; then each person signs in with their own account and gets their
+ *   Clara mail through their own mailbox.
+ */
+export default function MicrosoftMailCard({ onChange, personal = false }) {
+  const base = `${API}/notifications/${personal ? 'my-graph' : 'graph'}`;
   const [status, setStatus] = useState(null);
   const [waiting, setWaiting] = useState(false);
   const [testing, setTesting] = useState(false);
@@ -32,10 +40,11 @@ export default function MicrosoftMailCard({ onChange }) {
 
   const load = async () => {
     try {
-      const { data } = await axios.get(`${API}/notifications/graph/status`);
+      const { data } = await axios.get(`${base}/status`);
       setStatus(data);
     } catch (e) {
-      setStatus({ app_ready: false, connected: false });
+      // Personal: only on a site page (it belongs to that organisation).
+      setStatus(personal ? { hidden: true } : { app_ready: false, connected: false });
     }
   };
 
@@ -59,7 +68,7 @@ export default function MicrosoftMailCard({ onChange }) {
 
   const connect = async () => {
     try {
-      const { data } = await axios.get(`${API}/notifications/graph/connect-url`);
+      const { data } = await axios.get(`${base}/connect-url`);
       setWaiting(true);
       const win = window.open(data.url, 'clara-microsoft', 'width=520,height=700');
       const timer = setInterval(() => {
@@ -73,12 +82,14 @@ export default function MicrosoftMailCard({ onChange }) {
   const disconnect = async () => {
     const ok = await confirmAction({
       title: 'Disconnect Microsoft 365?',
-      description: 'Clara falls back to the SMTP settings below. Without those, no email goes out.',
+      description: personal
+        ? 'Your Clara emails go out the usual way again (if Clara has a mailbox set up).'
+        : 'Clara falls back to the SMTP settings below. Without those, no email goes out.',
       confirmLabel: 'Disconnect',
       tone: 'danger',
     });
     if (!ok) return;
-    await axios.post(`${API}/notifications/graph/disconnect`);
+    await axios.post(`${base}/disconnect`);
     load();
     onChange?.();
   };
@@ -86,7 +97,7 @@ export default function MicrosoftMailCard({ onChange }) {
   const sendTest = async () => {
     setTesting(true);
     try {
-      const { data } = await axios.post(`${API}/notifications/graph/test`, {});
+      const { data } = await axios.post(`${base}/test`, {});
       toast.success(data.message);
     } catch (e) {
       toast.error(e.response?.data?.detail || 'Test failed');
@@ -97,7 +108,7 @@ export default function MicrosoftMailCard({ onChange }) {
 
   const saveApp = async () => {
     try {
-      await axios.put(`${API}/notifications/graph/app`, app);
+      await axios.put(`${base}/app`, app);
       toast.success('Saved');
       setShowApp(false);
       load();
@@ -112,13 +123,13 @@ export default function MicrosoftMailCard({ onChange }) {
   const startAuto = async () => {
     setAutoMsg('');
     try {
-      const { data } = await axios.post(`${API}/notifications/graph/auto-setup`);
+      const { data } = await axios.post(`${base}/auto-setup`);
       setAuto(data);
       setShowApp(false);
       window.open(data.verification_uri, 'clara-devicelogin', 'width=520,height=700');
       const poll = async () => {
         try {
-          const { data: r } = await axios.post(`${API}/notifications/graph/auto-setup/${data.setup_id}/poll`);
+          const { data: r } = await axios.post(`${base}/auto-setup/${data.setup_id}/poll`);
           if (r.status === 'pending') { pollRef.current = setTimeout(poll, (data.interval || 5) * 1000); return; }
           setAuto(null);
           if (r.status === 'done') {
@@ -142,6 +153,7 @@ export default function MicrosoftMailCard({ onChange }) {
 
   const cancelAuto = () => { stopPolling(); setAuto(null); };
 
+  if (status?.hidden) return null;
   if (!status) {
     return <div className="rounded-[24px] border border-zinc-200 p-5 h-28 flex items-center justify-center text-zinc-400"><Loader2 className="w-4 h-4 animate-spin" /></div>;
   }
@@ -154,17 +166,21 @@ export default function MicrosoftMailCard({ onChange }) {
         </div>
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2">
-            <h3 className="text-sm font-semibold text-zinc-900">Microsoft 365</h3>
+            <h3 className="text-sm font-semibold text-zinc-900">Microsoft 365{personal && status.site?.name ? <span className="font-normal text-zinc-400"> · {status.site.name}</span> : null}</h3>
             {status.connected && <span className="text-[11px] px-2 py-0.5 rounded-full border bg-emerald-50 text-emerald-700 border-emerald-200">In use</span>}
           </div>
           {status.connected ? (
             <p className="text-xs text-zinc-500 mt-0.5 truncate">
-              Sending as <span className="text-zinc-900">{status.account}</span>
+              {personal ? 'Your Clara emails come through ' : 'Sending as '}<span className="text-zinc-900">{status.account}</span>
               {status.connected_at && ` · connected ${format(parseISO(status.connected_at), 'd MMM yyyy')}`}
             </p>
           ) : (
             <p className="text-xs text-zinc-500 mt-0.5">
-              Sign in with the mailbox Clara should send from, for example noreply@yourdomain. No passwords or server settings needed.
+              {!personal
+                ? 'Sign in with the mailbox Clara should send from, for example noreply@yourdomain. No passwords or server settings needed.'
+                : status.app_ready
+                  ? `${status.site?.name || 'Your organisation'} uses Microsoft 365${status.app_set_up_by ? ` (set up by ${status.app_set_up_by})` : ''}. Sign in with your own Microsoft account to get your Clara emails in your mailbox.`
+                  : `Microsoft 365 isn't set up for ${status.site?.name || 'this site'} yet. Set it up once for everyone on the site; after that each person just signs in.`}
             </p>
           )}
           {status.last_error && (
@@ -194,7 +210,7 @@ export default function MicrosoftMailCard({ onChange }) {
             {waiting ? 'Waiting for Microsoft…' : 'Sign in with Microsoft'}
           </button>
         ) : (
-          !auto && (
+          !auto && (!personal || status.can_manage_app) && (
             <>
               <button
                 type="button"
@@ -215,7 +231,7 @@ export default function MicrosoftMailCard({ onChange }) {
       {status.app_ready && !status.connected && status.app_auto && !status.app_needs_fix && (
         <p className="mt-2 text-xs text-zinc-500">The Microsoft app was created automatically. Now sign in with the mailbox Clara should send from.</p>
       )}
-      {status.app_needs_fix && !auto && (
+      {status.app_needs_fix && !auto && (!personal || status.can_manage_app) && (
         <div className="mt-3 flex flex-wrap items-center gap-3 rounded-2xl bg-amber-50 border border-amber-200 px-4 py-3" data-testid="graph-app-needs-fix">
           <p className="min-w-0 flex-1 text-xs text-amber-800">
             The Microsoft app Clara created has an outdated reply address, so Microsoft refuses the sign-in (AADSTS500117). Sign in once more as administrator and Clara fixes it — no new app needed.

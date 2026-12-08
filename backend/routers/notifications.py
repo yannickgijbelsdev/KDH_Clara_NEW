@@ -161,7 +161,7 @@ async def graph_status(request: Request, current_user: dict = Depends(require_sy
     return {
         "app_ready": bool(creds),
         "app_source": creds.get("source"),
-        "app_auto": bool((await db.notification_config.find_one({"type": "graph_app"}, {"_id": 0, "created_automatically": 1}) or {}).get("created_automatically")) and creds.get("source") == "saved",
+        "app_auto": bool((await db.notification_config.find_one({"type": "graph_app", "main_site_id": {"$exists": False}}, {"_id": 0, "created_automatically": 1}) or {}).get("created_automatically")) and creds.get("source") == "saved",
         "redirect_uri": _graph_redirect(request),
         "app_needs_fix": await _app_reply_url_outdated(request, creds),
         "connected": bool(doc and doc.get("active", True) and doc.get("account")),
@@ -175,9 +175,10 @@ async def graph_status(request: Request, current_user: dict = Depends(require_sy
 async def _app_reply_url_outdated(request: Request, creds: dict) -> bool:
     """An app Clara created whose registered reply address isn't the current one
     (apps made before the https fix have none stored)."""
-    if creds.get("source") != "saved":
+    if creds.get("source") not in ("saved", "site"):
         return False
-    doc = await db.notification_config.find_one({"type": "graph_app"}, {"_id": 0, "created_automatically": 1, "redirect_uri": 1}) or {}
+    key = {"type": "graph_app", **({"main_site_id": creds["main_site_id"]} if creds.get("main_site_id") else {"main_site_id": {"$exists": False}})}
+    doc = await db.notification_config.find_one(key, {"_id": 0, "created_automatically": 1, "redirect_uri": 1}) or {}
     return bool(doc.get("created_automatically")) and doc.get("redirect_uri") != _graph_redirect(request)
 
 
@@ -188,7 +189,7 @@ async def graph_save_app(data: dict, current_user: dict = Depends(require_system
     if not client_id or not secret:
         raise HTTPException(400, "Client ID and secret are required")
     await db.notification_config.update_one(
-        {"type": "graph_app"},
+        {"type": "graph_app", "main_site_id": {"$exists": False}},
         {"$set": {"type": "graph_app", "client_id": client_id, "client_secret": encrypt(secret),
                   "tenant": (data.get("tenant") or "common").strip(),
                   "updated_at": datetime.now(timezone.utc).isoformat()}},
@@ -251,7 +252,7 @@ async def graph_callback(
     await db.notification_config.delete_one({"_id": st["_id"]})
     if error or not code:
         return _graph_popup(False, (error_description or error or "Cancelled").split("\r")[0][:200])
-    creds = await app_credentials()
+    creds = await app_credentials(st.get("main_site_id") if st.get("personal") else None)
     try:
         doc = await exchange_code(creds, code, _graph_redirect(request))
     except Exception as e:
@@ -259,6 +260,10 @@ async def graph_callback(
         logging.getLogger(__name__).warning("Graph sign-in failed: %s", e)
         return _graph_popup(False, "Microsoft refused the sign-in. Check that the account has a mailbox.")
     doc["connected_by"] = st["user_id"]
+    if st.get("personal"):
+        doc.update(type="graph_user", user_id=st["user_id"], main_site_id=st.get("main_site_id"))
+        await db.notification_config.update_one({"type": "graph_user", "user_id": st["user_id"]}, {"$set": doc}, upsert=True)
+        return _graph_popup(True)
     await db.notification_config.update_one({"type": "graph_mail"}, {"$set": doc}, upsert=True)
     return _graph_popup(True)
 
@@ -287,6 +292,143 @@ async def graph_test(data: dict, current_user: dict = Depends(require_system_adm
     raise HTTPException(502, "Microsoft didn't accept the message. Reconnect and try again.")
 
 
+# ── MY MICROSOFT 365 (per site app, per person sign-in) ─────────
+# Every organisation (site) registers its own Microsoft app once; anyone on
+# the site may do that while there is none. After that each person only signs
+# in with their own Microsoft account, and their Clara mail comes through it.
+
+async def _my_site(request: Request, current_user: dict) -> dict:
+    site_id = request.headers.get("X-Main-Site-ID")
+    if not site_id:
+        raise HTTPException(400, "Open this from one of your sites.")
+    site = await db.main_sites.find_one({"id": site_id}, {"_id": 0, "id": 1, "name": 1, "slug": 1})
+    if not site:
+        raise HTTPException(404, "Site not found")
+    return site
+
+
+async def _can_manage_site_app(user: dict, site_id: str, app: dict) -> bool:
+    """While there's no app anyone on the site may set it up; after that, who made
+    it, the site's admins and network admins."""
+    if not app:
+        return True
+    if user.get("is_network_admin") or user.get("is_system_admin") or app.get("created_by") == user["id"]:
+        return True
+    m = await db.main_site_users.find_one({"user_id": user["id"], "main_site_id": site_id}, {"_id": 0, "role": 1})
+    return (m or {}).get("role") == "admin"
+
+
+@notifications_router.get("/my-graph/status")
+async def my_graph_status(request: Request, current_user: dict = Depends(get_current_user)):
+    site = await _my_site(request, current_user)
+    app = await db.notification_config.find_one({"type": "graph_app", "main_site_id": site["id"]}, {"_id": 0, "client_secret": 0}) or {}
+    creds = await app_credentials(site["id"])
+    mine = await db.notification_config.find_one({"type": "graph_user", "user_id": current_user["id"]},
+                                                 {"_id": 0, "refresh_token": 0, "access_token": 0}) or {}
+    via = None
+    if mine.get("main_site_id") and mine["main_site_id"] != site["id"]:
+        via = (await db.main_sites.find_one({"id": mine["main_site_id"]}, {"_id": 0, "name": 1}) or {}).get("name")
+    setter = None
+    if app.get("created_by"):
+        setter = (await db.users.find_one({"id": app["created_by"]}, {"_id": 0, "name": 1}) or {}).get("name")
+    return {
+        "personal": True,
+        "site": {"id": site["id"], "name": site.get("name")},
+        "app_ready": bool(creds),
+        "app_auto": bool(app.get("created_automatically")),
+        "app_set_up_by": setter,
+        "can_manage_app": await _can_manage_site_app(current_user, site["id"], app),
+        "app_needs_fix": await _app_reply_url_outdated(request, creds) if creds else False,
+        "redirect_uri": _graph_redirect(request),
+        "connected": bool(mine.get("account") and mine.get("active", True)),
+        "account": mine.get("account"),
+        "account_name": mine.get("account_name"),
+        "connected_at": mine.get("connected_at"),
+        "connected_via_site": via,
+        "last_error": mine.get("last_error"),
+    }
+
+
+async def _require_site_app_rights(request, current_user):
+    site = await _my_site(request, current_user)
+    app = await db.notification_config.find_one({"type": "graph_app", "main_site_id": site["id"]}, {"_id": 0, "created_by": 1}) or {}
+    if not await _can_manage_site_app(current_user, site["id"], app):
+        raise HTTPException(403, "Microsoft 365 is already set up for this site. Ask a site admin to change it.")
+    return site
+
+
+@notifications_router.put("/my-graph/app")
+async def my_graph_save_app(data: dict, request: Request, current_user: dict = Depends(get_current_user)):
+    site = await _require_site_app_rights(request, current_user)
+    client_id = (data.get("client_id") or "").strip()
+    secret = (data.get("client_secret") or "").strip()
+    if not client_id or not secret:
+        raise HTTPException(400, "Client ID and secret are required")
+    await db.notification_config.update_one(
+        {"type": "graph_app", "main_site_id": site["id"]},
+        {"$set": {"type": "graph_app", "main_site_id": site["id"], "client_id": client_id, "client_secret": encrypt(secret),
+                  "tenant": (data.get("tenant") or "common").strip(), "created_by": current_user["id"],
+                  "created_automatically": False, "updated_at": datetime.now(timezone.utc).isoformat()}},
+        upsert=True,
+    )
+    return {"ok": True}
+
+
+@notifications_router.post("/my-graph/auto-setup")
+async def my_graph_auto_setup(request: Request, current_user: dict = Depends(get_current_user)):
+    from services import graph_setup
+    site = await _require_site_app_rights(request, current_user)
+    try:
+        return await graph_setup.start(current_user["id"], site["id"])
+    except graph_setup.SetupError as e:
+        raise HTTPException(502, str(e))
+
+
+@notifications_router.post("/my-graph/auto-setup/{setup_id}/poll")
+async def my_graph_auto_setup_poll(setup_id: str, request: Request, current_user: dict = Depends(get_current_user)):
+    from services import graph_setup
+    site = await _my_site(request, current_user)
+    return await graph_setup.poll(setup_id, current_user["id"], _graph_redirect(request), f"Clara Mail ({site.get('name')})")
+
+
+@notifications_router.get("/my-graph/connect-url")
+async def my_graph_connect_url(request: Request, current_user: dict = Depends(get_current_user)):
+    site = await _my_site(request, current_user)
+    creds = await app_credentials(site["id"])
+    if not creds:
+        raise HTTPException(400, "Microsoft 365 isn't set up for this site yet.")
+    state = uuid.uuid4().hex
+    await db.notification_config.insert_one({
+        "type": "graph_state", "state": state, "user_id": current_user["id"], "personal": True,
+        "main_site_id": site["id"], "created_at": datetime.now(timezone.utc).isoformat(),
+    })
+    return {"url": authorize_url(creds, _graph_redirect(request), state)}
+
+
+@notifications_router.post("/my-graph/disconnect")
+async def my_graph_disconnect(current_user: dict = Depends(get_current_user)):
+    await db.notification_config.delete_one({"type": "graph_user", "user_id": current_user["id"]})
+    return {"ok": True}
+
+
+@notifications_router.post("/my-graph/test")
+async def my_graph_test(current_user: dict = Depends(get_current_user)):
+    from services.graph_mail import personal_connection
+    conn = await personal_connection(current_user["id"])
+    if not conn:
+        raise HTTPException(400, "Sign in with Microsoft first")
+    branding = await _get_branding_info()
+    html = build_notification_html(
+        "Test email", "system",
+        "Your Clara emails now come through your own Microsoft 365 mailbox.",
+        user_name=current_user.get("name", ""),
+        brand_name=branding["brand_name"], brand_logo_url=branding["brand_logo_url"],
+    )
+    if await send_via_graph({**conn, "provider": "graph"}, conn.get("account") or current_user.get("email"), f"{branding['brand_name']} — test email", html):
+        return {"message": f"Test email sent to {conn.get('account')}"}
+    raise HTTPException(502, "Microsoft didn't accept the message. Sign in again and try once more.")
+
+
 # ── MY EMAIL PREFERENCES (profile) ─────────────────────────────
 @notifications_router.get("/my-preferences")
 async def my_email_preferences(current_user: dict = Depends(get_current_user)):
@@ -294,8 +436,9 @@ async def my_email_preferences(current_user: dict = Depends(get_current_user)):
     allowed = await allowed_categories(user, NOTIFICATION_CATEGORIES)
     prefs = prefs_of(user)
     mail = await get_mail_config()
+    from services.graph_mail import personal_connection
     return {
-        "mail_ready": mail_ready(mail),
+        "mail_ready": mail_ready(mail) and (mail.get("provider") != "personal_only" or bool(await personal_connection(current_user["id"]))),
         "customised": bool(prefs),
         "mode": (prefs or {}).get("mode", "instant"),
         "categories": [

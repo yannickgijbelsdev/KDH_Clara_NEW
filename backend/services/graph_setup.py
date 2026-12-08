@@ -61,7 +61,7 @@ def _tenant_of(token: str) -> str:
         return ""
 
 
-async def start(user_id: str) -> dict:
+async def start(user_id: str, main_site_id: str = None) -> dict:
     """Ask Microsoft for a device code; the admin enters it at microsoft.com/devicelogin."""
     async with _client() as http:
         r = await http.post(f"{LOGIN}/devicecode", data={"client_id": SETUP_CLIENT_ID, "scope": SETUP_SCOPES})
@@ -73,6 +73,7 @@ async def start(user_id: str) -> dict:
         "type": "graph_setup",
         "setup_id": setup_id,
         "user_id": user_id,
+        "main_site_id": main_site_id,
         "device_code": encrypt(data["device_code"]),
         "interval": int(data.get("interval", 5)),
         "expires_at": (_now() + timedelta(seconds=int(data.get("expires_in", 900)))).isoformat(),
@@ -122,11 +123,12 @@ async def poll(setup_id: str, user_id: str, redirect_uri: str, display_name: str
             {"type": "graph_setup", "setup_id": setup_id, "status": "pending"}, {"$set": {"status": "creating"}})
         if not claimed.modified_count:
             return {"status": "pending"}
-        existing = await db.notification_config.find_one({"type": "graph_app"}, {"_id": 0})
+        app_key = {"type": "graph_app", **({"main_site_id": doc["main_site_id"]} if doc.get("main_site_id") else {"main_site_id": {"$exists": False}})}
+        existing = await db.notification_config.find_one(app_key, {"_id": 0})
         try:
             if existing and existing.get("created_automatically") and existing.get("app_object_id"):
                 await fix_reply_url(http, data["access_token"], existing["app_object_id"], redirect_uri)
-                await db.notification_config.update_one({"type": "graph_app"}, {"$set": {
+                await db.notification_config.update_one(app_key, {"$set": {
                     "redirect_uri": redirect_uri, "updated_at": _now().isoformat()}})
                 msg = "The Microsoft app's reply address is fixed. Sign in with Microsoft now."
                 await _finish(setup_id, "done", msg)
@@ -140,9 +142,11 @@ async def poll(setup_id: str, user_id: str, redirect_uri: str, display_name: str
             await _finish(setup_id, "error", f"Creating the app failed: {e}")
             return {"status": "error", "message": f"Creating the app failed: {e}"}
 
+    site_fields = {"main_site_id": doc["main_site_id"], "created_by": user_id} if doc.get("main_site_id") else {}
     await db.notification_config.update_one(
-        {"type": "graph_app"},
+        app_key,
         {"$set": {
+            **site_fields,
             "type": "graph_app",
             "client_id": result["client_id"],
             "client_secret": encrypt(result["client_secret"]),

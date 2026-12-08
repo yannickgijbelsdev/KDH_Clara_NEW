@@ -119,7 +119,18 @@ def _build_dynamic_header(brand_name: str, brand_logo_url: str = None, subtitle:
 
 
 async def send_email_with_config(smtp_config: dict, to_email: str, subject: str, html_body: str) -> bool:
-    """Send an email with the stored mail config (Microsoft Graph or SMTP)."""
+    """Send an email with the stored mail config (Microsoft Graph or SMTP).
+
+    Someone who connected their own Microsoft 365 gets their Clara mail
+    through their own mailbox; the shared setup is the fallback."""
+    from services.graph_mail import personal_connection_for_email, send_via_graph as _send_graph
+    personal = await personal_connection_for_email(to_email)
+    if personal and await _send_graph({**personal, "provider": "graph"}, to_email, subject, html_body):
+        return True
+    if not smtp_config or smtp_config.get("provider") == "personal_only":
+        if not personal:
+            logger.info(f"No mail setup for {to_email}: not sent")
+        return False
     if smtp_config and smtp_config.get("provider") == "graph":
         from services.graph_mail import send_via_graph
         return await send_via_graph(smtp_config, to_email, subject, html_body)

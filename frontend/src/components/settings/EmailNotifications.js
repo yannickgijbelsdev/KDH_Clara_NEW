@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import { Loader2 } from 'lucide-react';
 import { Switch } from '../ui/switch';
 import { Link } from 'react-router-dom';
+import MicrosoftMailCard from './MicrosoftMailCard';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -91,16 +92,17 @@ export default function EmailNotifications({ className = 'bg-white rounded-[28px
         {saving && <Loader2 className="w-4 h-4 animate-spin text-zinc-400 mt-1" />}
       </div>
 
-      {canSetupDelivery ? (
-        // How Clara sends mail (Microsoft 365 / SMTP) is one setting for everybody, so it lives with the network settings.
+      {/* Your own Microsoft 365: the site's app, your own sign-in */}
+      <div className="mt-4"><MicrosoftMailCard personal onChange={load} /></div>
+      {canSetupDelivery && (
         <p className="mt-3 text-xs text-zinc-500">
-          {data.mail_ready ? 'Clara sends email for everyone.' : 'Email isn\'t set up for Clara yet.'}{' '}
-          The sending mailbox (Microsoft 365 or SMTP) is set up for all accounts under{' '}
+          Clara's own sending mailbox for everyone else (Microsoft 365 or SMTP) is under{' '}
           <Link to="/network?section=notifications" className="text-[#5f6ca3] hover:underline">Network → Notifications</Link>.
         </p>
-      ) : !data.mail_ready && (
+      )}
+      {!data.mail_ready && (
         <p className="mt-3 text-xs rounded-2xl bg-amber-50 border border-amber-200 text-amber-800 px-3 py-2">
-          Email isn't set up for Clara yet, so nothing is sent for now. Your choices are kept for when it is.
+          No email reaches you yet. Sign in with Microsoft above, or ask your admin to set up email for Clara. Your choices are kept until then.
         </p>
       )}
 

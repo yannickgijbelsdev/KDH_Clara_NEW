@@ -2,6 +2,8 @@
 import McpChatHead from './chat/McpChatHead';
 import { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import axios from 'axios';
+import { toast } from 'sonner';
 import { useAuth } from '../context/AuthContext';
 import { Button } from './ui/button';
 import usePageTitle from '../hooks/usePageTitle';
@@ -135,6 +137,19 @@ export default function NetworkHeader({
 
   const handleLogout = () => { logout(); navigate('/login'); };
 
+  // Personal settings live on a site (AI connector and Microsoft 365 belong to an
+  // organisation), so open them on your first site.
+  const openPersonalSettings = async () => {
+    try {
+      const { data } = await axios.get(`${process.env.REACT_APP_BACKEND_URL}/api/main-sites/my/access`);
+      const first = (data.main_sites || [])[0];
+      if (first?.slug) navigate(`/${first.slug}/settings`);
+      else toast.error('You need access to a site for personal settings.');
+    } catch (e) {
+      toast.error('Could not open your settings');
+    }
+  };
+
   const handleNavClick = (item) => {
     if (onSectionChange) {
       onSectionChange(item.id);
@@ -257,6 +272,9 @@ export default function NetworkHeader({
           </div>
         </div>
         <DropdownMenuSeparator className="bg-zinc-100" />
+        <DropdownMenuItem onClick={openPersonalSettings} className="cursor-pointer rounded-xl text-zinc-600 focus:text-zinc-900 focus:bg-zinc-100" data-testid="network-personal-settings">
+          <MI.profile className="w-4 h-4 mr-2" />Personal Settings
+        </DropdownMenuItem>
         <DropdownMenuItem onClick={() => handleNavClick({ id: 'security' })} className="cursor-pointer rounded-xl text-zinc-600 focus:text-zinc-900 focus:bg-zinc-100">
           <MI.security className="w-4 h-4 mr-2" />Account security
         </DropdownMenuItem>
