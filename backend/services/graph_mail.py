@@ -76,15 +76,27 @@ async def personal_connection_for_email(email: str) -> Optional[dict]:
     return await personal_connection(user["id"]) if user else None
 
 
+_smtp_purged = False
+
+
+async def _purge_smtp():
+    """SMTP (username + password) is no longer supported: remove stored credentials once."""
+    global _smtp_purged
+    if _smtp_purged:
+        return
+    res = await db.notification_config.delete_many({"type": "smtp"})
+    if res.deleted_count:
+        log.warning("Removed %d stored SMTP configuration(s); Clara only sends through Microsoft 365 now.", res.deleted_count)
+    _smtp_purged = True
+
+
 async def get_mail_config() -> Optional[dict]:
-    """The mail setup Clara should use right now: Microsoft Graph when connected, else SMTP.
-    With neither but people who connected their own Microsoft 365, mail to them still goes out."""
+    """The mail setup Clara should use right now: Clara's Microsoft 365 mailbox when
+    connected. Without it, people who connected their own Microsoft 365 still get mail."""
     graph = await graph_connection()
     if graph:
         return {**graph, "provider": "graph"}
-    smtp = await db.notification_config.find_one({"type": "smtp"}, {"_id": 0})
-    if smtp:
-        return smtp
+    await _purge_smtp()
     if await db.notification_config.find_one({"type": "graph_user", "active": {"$ne": False}}, {"_id": 1}):
         return {"provider": "personal_only"}
     return None
@@ -95,9 +107,7 @@ def mail_ready(config: Optional[dict]) -> bool:
         return False
     if config.get("provider") == "graph":
         return bool(config.get("refresh_token"))
-    if config.get("provider") == "personal_only":
-        return True
-    return bool(config.get("password"))
+    return config.get("provider") == "personal_only"
 
 
 def authorize_url(creds: dict, redirect_uri: str, state: str) -> str:

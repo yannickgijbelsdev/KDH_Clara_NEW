@@ -1000,7 +1000,7 @@ async def email_backup_codes(
     request: Request,
     current_user: dict = Depends(get_current_user)
 ):
-    """Email backup codes to the current user via the configured SMTP integration."""
+    """Email backup codes to the current user via Microsoft 365."""
     from services.email_service import send_email_with_config, _get_branding_info, _build_dynamic_header
 
     if not data.codes:

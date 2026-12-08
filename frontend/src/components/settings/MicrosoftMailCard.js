@@ -84,7 +84,7 @@ export default function MicrosoftMailCard({ onChange, personal = false }) {
       title: 'Disconnect Microsoft 365?',
       description: personal
         ? 'Your Clara emails go out the usual way again (if Clara has a mailbox set up).'
-        : 'Clara falls back to the SMTP settings below. Without those, no email goes out.',
+        : 'Clara then sends no email, except to people who signed in with their own Microsoft 365.',
       confirmLabel: 'Disconnect',
       tone: 'danger',
     });

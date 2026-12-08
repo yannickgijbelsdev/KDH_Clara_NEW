@@ -82,7 +82,7 @@ def render_template(value: Any, ctx: Dict[str, Any]) -> Any:
 async def _step_email(cfg: Dict[str, Any]) -> Dict[str, Any]:
     smtp = await get_mail_config()
     if not smtp:
-        raise RuntimeError("No SMTP config — set one up in Notifications first.")
+        raise RuntimeError("Email is not set up — connect Microsoft 365 in Network → Notifications first.")
     to = (cfg.get("to") or "").strip()
     if not to:
         raise RuntimeError("Email step requires a `to` address.")
@@ -94,7 +94,7 @@ async def _step_email(cfg: Dict[str, Any]) -> Dict[str, Any]:
         html = f"<pre style='font-family:inherit;white-space:pre-wrap'>{body}</pre>"
     ok = await send_email_with_config(smtp, to, subject, html)
     if not ok:
-        raise RuntimeError("SMTP send failed — see backend logs.")
+        raise RuntimeError("Microsoft 365 did not accept the email — see backend logs.")
     return {"sent": True, "to": to, "subject": subject}
 
 

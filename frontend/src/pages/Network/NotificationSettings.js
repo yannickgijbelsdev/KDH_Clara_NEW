@@ -49,14 +49,10 @@ const MODE_OPTIONS = [
 export default function NotificationSettings({ open, onClose, inline = false, mainSites = [] }) {
   const { token } = useAuth();
   const [tab, setTab] = useState('smtp');
-  const [providers, setProviders] = useState([]);
   const [categories, setCategories] = useState([]);
-  const [smtpConfig, setSmtpConfig] = useState(null);
-  const [smtpForm, setSmtpForm] = useState({ provider: 'microsoft365', host: '', port: 587, use_tls: true, username: '', password: '', from_email: '', from_name: 'Clara Radio Dashboard' });
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
   const [sendingTest, setSendingTest] = useState(false);
-  const [providerOpen, setProviderOpen] = useState(false);
   const [roleSettings, setRoleSettings] = useState({});
   const [roles, setRoles] = useState([]);
   const [loadingRoles, setLoadingRoles] = useState(false);
@@ -87,20 +83,8 @@ export default function NotificationSettings({ open, onClose, inline = false, ma
 
   const fetchAll = async () => {
     try {
-      const [provRes, catRes, cfgRes] = await Promise.all([
-        fetch(`${API}/api/notifications/smtp-providers`, { headers }),
-        fetch(`${API}/api/notifications/categories`, { headers }),
-        fetch(`${API}/api/notifications/smtp-config`, { headers }),
-      ]);
-      if (provRes.ok) setProviders(await provRes.json());
+      const catRes = await fetch(`${API}/api/notifications/categories`, { headers });
       if (catRes.ok) setCategories(await catRes.json());
-      if (cfgRes.ok) {
-        const cfg = await cfgRes.json();
-        setSmtpConfig(cfg);
-        if (cfg.configured) {
-          setSmtpForm(prev => ({ ...prev, provider: cfg.provider || 'custom', host: cfg.host || '', port: cfg.port || 587, use_tls: cfg.use_tls !== false, username: cfg.username || '', password: cfg.password || '', from_email: cfg.from_email || '', from_name: cfg.from_name || 'Clara Radio Dashboard' }));
-        }
-      }
       // Fetch system alert settings
       const alertRes = await fetch(`${API}/api/notifications/system-alert`, { headers });
       if (alertRes.ok) setSystemAlert(await alertRes.json());
@@ -167,52 +151,6 @@ export default function NotificationSettings({ open, onClose, inline = false, ma
   };
 
 
-  const selectProvider = (provId) => {
-    const prov = providers.find(p => p.id === provId);
-    if (prov) {
-      setSmtpForm(prev => ({ ...prev, provider: provId, host: prov.host || prev.host, port: prov.port || prev.port, use_tls: prov.use_tls !== false }));
-    }
-    setProviderOpen(false);
-  };
-
-  const saveSMTP = async () => {
-    setSaving(true);
-    try {
-      const res = await fetch(`${API}/api/notifications/smtp-config`, { method: 'PUT', headers, body: JSON.stringify(smtpForm) });
-      if (res.ok) {
-        const data = await res.json();
-        setSmtpConfig(data);
-        toast.success('SMTP configuration saved');
-      } else {
-        const err = await res.json();
-        toast.error(err.detail || 'Save failed');
-      }
-    } catch { toast.error('Save failed'); }
-    finally { setSaving(false); }
-  };
-
-  const testConnection = async () => {
-    setTesting(true);
-    try {
-      const res = await fetch(`${API}/api/notifications/smtp-test`, { method: 'POST', headers, body: JSON.stringify(smtpForm) });
-      const data = await res.json();
-      if (data.success) toast.success(data.message);
-      else toast.error(data.message);
-    } catch { toast.error('Test failed'); }
-    finally { setTesting(false); }
-  };
-
-  const sendTestEmail = async () => {
-    if (!testEmailAddr) { toast.error('Please enter an email address'); return; }
-    setSendingTest(true);
-    try {
-      const res = await fetch(`${API}/api/notifications/smtp-test-email`, { method: 'POST', headers, body: JSON.stringify({ to_email: testEmailAddr }) });
-      if (res.ok) toast.success('Test email sent!');
-      else { const d = await res.json(); toast.error(d.detail || 'Send failed'); }
-    } catch { toast.error('Send failed'); }
-    finally { setSendingTest(false); }
-  };
-
   const toggleRoleCategory = (roleSlug, catId) => {
     setRoleSettings(prev => {
       const role = prev[roleSlug] || { categories: [], mode: 'daily' };
@@ -239,8 +177,6 @@ export default function NotificationSettings({ open, onClose, inline = false, ma
     finally { setSaving(false); }
   };
 
-  const selectedProvider = providers.find(p => p.id === smtpForm.provider);
-
   if (!open) return null;
 
   const selectedSiteName = mainSites.find(s => s.id === selectedSiteId)?.name || 'Global (all sites)';
@@ -263,123 +199,10 @@ export default function NotificationSettings({ open, onClose, inline = false, ma
         {tab === 'smtp' && (
           <div className="space-y-4">
             <MicrosoftMailCard onChange={fetchAll} />
-            <div className="flex items-center gap-3 pt-2">
-              <span className="h-px flex-1 bg-zinc-200" />
-              <span className="text-xs text-zinc-400">or send through an SMTP server</span>
-              <span className="h-px flex-1 bg-zinc-200" />
-            </div>
-            <div className="clara-card p-5 space-y-4">
-              {/* Provider Selector */}
-              <div className="space-y-2">
-                <Label>Email Provider</Label>
-                <div className="relative">
-                  <button
-                    onClick={() => setProviderOpen(!providerOpen)}
-                    className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-white border border-black/[0.08] hover:border-black/[0.14] text-left"
-                    data-testid="smtp-provider-select"
-                  >
-                    <div>
-                      <span className="text-sm font-medium text-zinc-900">{selectedProvider?.name || 'Select provider'}</span>
-                      {selectedProvider?.help_text && (
-                        <p className="text-xs text-zinc-500 mt-0.5">{selectedProvider.help_text}</p>
-                      )}
-                    </div>
-                    <ChevronDown className={`w-4 h-4 text-zinc-400 transition-transform ${providerOpen ? 'rotate-180' : ''}`} />
-                  </button>
-                  {providerOpen && (
-                    <div className="absolute z-50 mt-1 w-full bg-white border border-black/[0.06] rounded-2xl shadow-[0_16px_40px_-12px_rgba(15,23,42,0.25)] p-1 overflow-hidden">
-                      {providers.map(p => (
-                        <button
-                          key={p.id}
-                          onClick={() => selectProvider(p.id)}
-                          className={`w-full flex items-center gap-3 p-3 text-left hover:bg-zinc-50 rounded-xl transition-colors ${smtpForm.provider === p.id ? 'bg-zinc-100' : ''}`}
-                          data-testid={`smtp-provider-${p.id}`}
-                        >
-                          <div>
-                            <span className="text-sm font-medium text-zinc-900 block">{p.name}</span>
-                            <span className="text-xs text-zinc-500">{p.host}:{p.port}</span>
-                          </div>
-                          {smtpForm.provider === p.id && <Check className="w-4 h-4 text-[#7380b6] ml-auto" />}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {/* SMTP Fields */}
-              {smtpForm.provider === 'custom' && (
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <Label>SMTP Host</Label>
-                    <Input value={smtpForm.host} onChange={e => setSmtpForm(p => ({ ...p, host: e.target.value }))}  placeholder="smtp.example.com" data-testid="smtp-host" />
-                  </div>
-                  <div>
-                    <Label>Port</Label>
-                    <Input type="number" value={smtpForm.port} onChange={e => setSmtpForm(p => ({ ...p, port: parseInt(e.target.value) || 587 }))}  data-testid="smtp-port" />
-                  </div>
-                </div>
-              )}
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <Label>Username / Email</Label>
-                  <Input value={smtpForm.username} onChange={e => setSmtpForm(p => ({ ...p, username: e.target.value }))}  placeholder="user@example.com" data-testid="smtp-username" />
-                </div>
-                <div>
-                  <Label>Password / App Password</Label>
-                  <Input type="password" value={smtpForm.password} onChange={e => setSmtpForm(p => ({ ...p, password: e.target.value }))}  placeholder="••••••••" data-testid="smtp-password" />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <Label>Sender Email</Label>
-                  <Input value={smtpForm.from_email} onChange={e => setSmtpForm(p => ({ ...p, from_email: e.target.value }))}  placeholder="noreply@example.com" data-testid="smtp-from-email" />
-                </div>
-                <div>
-                  <Label>Sender Name</Label>
-                  <Input value={smtpForm.from_name} onChange={e => setSmtpForm(p => ({ ...p, from_name: e.target.value }))}  placeholder="Clara Radio Dashboard" data-testid="smtp-from-name" />
-                </div>
-              </div>
-
-              {/* Status & Actions */}
-              <div className="flex items-center gap-2 pt-2">
-                {smtpConfig?.configured && (
-                  <span className="flex items-center gap-1.5 text-xs text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-full">
-                    <Check className="w-3 h-3" /> Configured
-                  </span>
-                )}
-                <div className="flex-1" />
-                <Button variant="outline" onClick={testConnection} disabled={testing} className="gap-2" data-testid="smtp-test-btn">
-                  {testing ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
-                  Test Connection
-                </Button>
-                <Button onClick={saveSMTP} disabled={saving} className="gap-2" data-testid="smtp-save-btn">
-                  {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
-                  Save
-                </Button>
-              </div>
-            </div>
-
-            {/* Test Email */}
-            {smtpConfig?.configured && (
-              <Card >
-                <CardContent className="flex items-center gap-3 p-4">
-                  <Input
-                    value={testEmailAddr}
-                    onChange={e => setTestEmailAddr(e.target.value)}
-                    className="flex-1"
-                    placeholder="test@example.com"
-                    data-testid="test-email-input"
-                  />
-                  <Button variant="outline" onClick={sendTestEmail} disabled={sendingTest} className="gap-2 flex-shrink-0" data-testid="send-test-email-btn">
-                    {sendingTest ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
-                    Test Email
-                  </Button>
-                </CardContent>
-              </Card>
-            )}
+            <p className="text-xs text-zinc-500 px-1">
+              Clara sends email only through Microsoft 365. Sending with an SMTP username and password is no longer supported, because it isn't safe enough.
+              Each site can also set up its own Microsoft 365, and everyone can sign in with their own account on their profile page.
+            </p>
           </div>
         )}
 

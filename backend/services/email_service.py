@@ -1,10 +1,6 @@
-"""Email service for sending notifications via SMTP."""
+"""Email service: Clara sends all email through Microsoft 365 (Graph)."""
 import asyncio
-import smtplib
-import ssl
 import logging
-from email.mime.text import MIMEText
-from email.mime.multipart import MIMEMultipart
 from datetime import datetime
 from zoneinfo import ZoneInfo
 from services.graph_mail import get_mail_config, mail_ready
@@ -16,37 +12,6 @@ BRUSSELS_TZ = ZoneInfo("Europe/Brussels")
 
 # Hardcoded system admin — always receives a copy of ALL alerts
 SYSTEM_ADMIN_EMAIL = "clara.global@koodh.com"
-
-SMTP_PROVIDERS = {
-    "microsoft365": {
-        "name": "Microsoft 365",
-        "host": "smtp.office365.com",
-        "port": 587,
-        "use_tls": True,
-        "help_text": "Use your Microsoft 365 email and an App Password (Security > App passwords)"
-    },
-    "google": {
-        "name": "Google Workspace / Gmail",
-        "host": "smtp.gmail.com",
-        "port": 587,
-        "use_tls": True,
-        "help_text": "Use your Gmail address and an App Password (myaccount.google.com > Security > App passwords)"
-    },
-    "outlook": {
-        "name": "Outlook.com",
-        "host": "smtp-mail.outlook.com",
-        "port": 587,
-        "use_tls": True,
-        "help_text": "Use your Outlook.com email and password"
-    },
-    "custom": {
-        "name": "Custom SMTP",
-        "host": "",
-        "port": 587,
-        "use_tls": True,
-        "help_text": "Enter your own mail server SMTP details"
-    }
-}
 
 NOTIFICATION_CATEGORIES = {
     "security": {
@@ -132,75 +97,10 @@ async def send_email_with_config(smtp_config: dict, to_email: str, subject: str,
             logger.info(f"No mail setup for {to_email}: not sent")
         return False
     if smtp_config and smtp_config.get("provider") == "graph":
-        from services.graph_mail import send_via_graph
-        return await send_via_graph(smtp_config, to_email, subject, html_body)
-    try:
-        msg = MIMEMultipart("alternative")
-        msg["Subject"] = subject
-        from_email = smtp_config.get("from_email") or smtp_config.get("username", "")
-        from_name = smtp_config.get("from_name", "Clara Radio Dashboard")
-        msg["From"] = f"{from_name} <{from_email}>"
-        msg["To"] = to_email
-        msg.attach(MIMEText(html_body, "html", "utf-8"))
-
-        context = ssl.create_default_context()
-        host = smtp_config["host"]
-        port = int(smtp_config.get("port", 587))
-
-        def _smtp_send():
-            if smtp_config.get("use_tls", True):
-                with smtplib.SMTP(host, port, timeout=15) as server:
-                    server.starttls(context=context)
-                    server.login(smtp_config["username"], smtp_config["password"])
-                    return server.sendmail(from_email, to_email, msg.as_string())
-            with smtplib.SMTP_SSL(host, port, context=context, timeout=15) as server:
-                server.login(smtp_config["username"], smtp_config["password"])
-                return server.sendmail(from_email, to_email, msg.as_string())
-
-        refused = await asyncio.to_thread(_smtp_send)
-
-        if refused:
-            logger.error(f"Email refused for {to_email}: {refused}")
-            return False
-
-        logger.info(f"Email sent to {to_email}: {subject}")
-        return True
-    except smtplib.SMTPAuthenticationError as e:
-        logger.error(f"SMTP auth failed for {to_email}: {e}")
-        return False
-    except smtplib.SMTPRecipientsRefused as e:
-        logger.error(f"Recipient refused {to_email}: {e}")
-        return False
-    except Exception as e:
-        logger.error(f"Failed to send email to {to_email}: {e}")
-        return False
-
-
-async def test_smtp_config(smtp_config: dict) -> dict:
-    """Test SMTP connection with provided config."""
-    try:
-        context = ssl.create_default_context()
-        host = smtp_config["host"]
-        port = int(smtp_config.get("port", 587))
-
-        def _check():
-            if smtp_config.get("use_tls", True):
-                with smtplib.SMTP(host, port, timeout=10) as server:
-                    server.starttls(context=context)
-                    server.login(smtp_config["username"], smtp_config["password"])
-            else:
-                with smtplib.SMTP_SSL(host, port, context=context, timeout=10) as server:
-                    server.login(smtp_config["username"], smtp_config["password"])
-
-        await asyncio.to_thread(_check)
-
-        return {"success": True, "message": "SMTP connection successful!"}
-    except smtplib.SMTPAuthenticationError:
-        return {"success": False, "message": "Authentication failed. Check your username and password (use an App Password)."}
-    except smtplib.SMTPConnectError:
-        return {"success": False, "message": f"Cannot connect to {smtp_config['host']}:{smtp_config.get('port', 587)}"}
-    except Exception as e:
-        return {"success": False, "message": f"Error: {str(e)}"}
+        return await _send_graph(smtp_config, to_email, subject, html_body)
+    # Microsoft 365 only: sending with SMTP usernames and passwords was removed.
+    logger.info(f"No Microsoft 365 mailbox for {to_email}: not sent")
+    return False
 
 
 async def _send_admin_copy(subject: str, html_body: str, exclude_email: str = ""):

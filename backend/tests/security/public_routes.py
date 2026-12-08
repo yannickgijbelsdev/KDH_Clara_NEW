@@ -139,7 +139,6 @@ PUBLIC_ROUTES = {
     "/api/xml-imports/agent/{import_id}",
     # Caller information and static lists
     "/api/notifications/categories",
-    "/api/notifications/smtp-providers",
     "/api/security-center/connection",
     # Websockets: authenticate_websocket in the handler (call guests use their invite)
     "/ws/call/{room_id}",

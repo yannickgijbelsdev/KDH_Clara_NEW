@@ -96,7 +96,7 @@ export default function EmailNotifications({ className = 'bg-white rounded-[28px
       <div className="mt-4"><MicrosoftMailCard personal onChange={load} /></div>
       {canSetupDelivery && (
         <p className="mt-3 text-xs text-zinc-500">
-          Clara's own sending mailbox for everyone else (Microsoft 365 or SMTP) is under{' '}
+          Clara's own Microsoft 365 mailbox for everyone else is under{' '}
           <Link to="/network?section=notifications" className="text-[#5f6ca3] hover:underline">Network → Notifications</Link>.
         </p>
       )}

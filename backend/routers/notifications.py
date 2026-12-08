@@ -5,8 +5,8 @@ from datetime import datetime, timezone
 import uuid
 from services.auth import get_current_user
 from services.email_service import (
-    SMTP_PROVIDERS, NOTIFICATION_CATEGORIES,
-    test_smtp_config, send_email_with_config, build_notification_html,
+    NOTIFICATION_CATEGORIES,
+    send_email_with_config, build_notification_html,
     _get_branding_info,
     build_broadcast_html, get_site_notification_layout, DEFAULT_LAYOUT, SEVERITY_STYLES,
 )
@@ -28,124 +28,11 @@ def require_system_admin(current_user: dict = Depends(get_current_user)):
     return current_user
 
 
-# ── SMTP PROVIDERS ──────────────────────────────────────────────
-@notifications_router.get("/smtp-providers")
-async def get_smtp_providers():
-    """Get available SMTP provider templates."""
-    return [{"id": k, **v} for k, v in SMTP_PROVIDERS.items()]
-
-
 # ── NOTIFICATION CATEGORIES ─────────────────────────────────────
 @notifications_router.get("/categories")
 async def get_notification_categories():
     """Get all notification categories."""
     return [{"id": k, **{kk: vv for kk, vv in v.items() if kk != "events"}} for k, v in NOTIFICATION_CATEGORIES.items()]
-
-
-# ── SMTP CONFIG (stored per-network, one config) ───────────────
-@notifications_router.get("/smtp-config")
-async def get_smtp_config(current_user: dict = Depends(require_system_admin)):
-    """Get the current SMTP configuration (password masked)."""
-    config = await db.notification_config.find_one({"type": "smtp"}, {"_id": 0})
-    if not config:
-        return {"configured": False}
-    config["configured"] = True
-    if config.get("password"):
-        config["password"] = "••••••••"
-    return config
-
-
-@notifications_router.put("/smtp-config")
-async def save_smtp_config(data: dict, current_user: dict = Depends(require_system_admin)):
-    """Save SMTP configuration."""
-    provider_id = data.get("provider", "custom")
-    provider = SMTP_PROVIDERS.get(provider_id, SMTP_PROVIDERS["custom"])
-
-    host = data.get("host") or provider.get("host", "")
-    port = data.get("port") or provider.get("port", 587)
-
-    if not host or not data.get("username"):
-        raise HTTPException(400, "Host and username are required")
-
-    doc = {
-        "type": "smtp",
-        "provider": provider_id,
-        "host": host,
-        "port": int(port),
-        "use_tls": data.get("use_tls", provider.get("use_tls", True)),
-        "username": data["username"],
-        "from_email": data.get("from_email") or data["username"],
-        "from_name": data.get("from_name", "Clara Radio Dashboard"),
-        "updated_at": datetime.now(timezone.utc).isoformat(),
-        "updated_by": current_user["id"],
-    }
-
-    # Only update password if a new one is provided (not the masked version)
-    if data.get("password") and data["password"] != "••••••••":
-        doc["password"] = data["password"]
-    else:
-        existing = await db.notification_config.find_one({"type": "smtp"}, {"_id": 0, "password": 1})
-        if existing and existing.get("password"):
-            doc["password"] = existing["password"]
-
-    await db.notification_config.update_one(
-        {"type": "smtp"}, {"$set": doc}, upsert=True
-    )
-    doc.pop("_id", None)
-    doc["password"] = "••••••••" if doc.get("password") else ""
-    doc["configured"] = True
-    return doc
-
-
-@notifications_router.post("/smtp-test")
-async def test_smtp(data: dict, current_user: dict = Depends(require_system_admin)):
-    """Test SMTP connection with provided or stored credentials."""
-    config = dict(data)
-
-    # If password is masked, fetch the real one
-    if config.get("password") == "••••••••" or not config.get("password"):
-        existing = await db.notification_config.find_one({"type": "smtp"}, {"_id": 0, "password": 1})
-        if existing and existing.get("password"):
-            config["password"] = existing["password"]
-        else:
-            return {"success": False, "message": "No password provided"}
-
-    if not config.get("host") or not config.get("username"):
-        return {"success": False, "message": "Host and username are required"}
-
-    result = await test_smtp_config(config)
-    return result
-
-
-@notifications_router.post("/smtp-test-email")
-async def send_test_email(
-    data: dict,
-    background_tasks: BackgroundTasks,
-    current_user: dict = Depends(require_system_admin),
-):
-    """Send a test email to the specified address."""
-    to_email = data.get("to_email", current_user.get("email"))
-    if not to_email:
-        raise HTTPException(400, "Email address required")
-
-    smtp_config = await get_mail_config()
-    if not smtp_config or not mail_ready(smtp_config):
-        raise HTTPException(400, "SMTP not configured")
-
-    branding = await _get_branding_info()
-    html = build_notification_html(
-        "Test Notification",
-        "system",
-        "This is a test email from Clara Global Protect. If you receive this, the SMTP configuration is working correctly!",
-        user_name=current_user.get("name", ""),
-        brand_name=branding["brand_name"],
-        brand_logo_url=branding["brand_logo_url"],
-    )
-
-    success = await send_email_with_config(smtp_config, to_email, "Clara Global Protect — Test", html)
-    if success:
-        return {"message": f"Test email sent to {to_email}"}
-    raise HTTPException(500, "Failed to send email. Please check the SMTP settings.")
 
 
 # ── MICROSOFT 365 (GRAPH) MAIL ─────────────────────────────────
@@ -733,7 +620,7 @@ async def send_broadcast(
 
     smtp_config = await get_mail_config()
     if not smtp_config or not mail_ready(smtp_config):
-        raise HTTPException(status_code=400, detail="SMTP is not configured. Configure it in Notification Settings first.")
+        raise HTTPException(status_code=400, detail="Email is not set up. Connect Microsoft 365 in Network → Notifications first.")
 
     layout = await get_site_notification_layout(main_site_id or "global")
     site_name, site_logo = "", ""

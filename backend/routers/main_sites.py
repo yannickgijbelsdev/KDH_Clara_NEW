@@ -1953,7 +1953,7 @@ _SEG_DESCRIPTIONS = {
     "domains": "Subdomain routing data for the Cloudflare Worker.",
     "files": "Generic file proxy. Serves assets from object storage with optional ?auth= token.",
     "media": "Media library asset serving (presigned S3 URLs).",
-    "notifications": "Notification category catalog and SMTP provider templates.",
+    "notifications": "Notification category catalog and email settings.",
     "occurrences": "Print-friendly views of scheduled rundowns. Token-protected variants exist for sharing.",
     "public": "Public schedule and station information. Safe to embed on external sites.",
     "rds-builder": "Live RDS text output, scheduled-texts status and monitor history per station.",
