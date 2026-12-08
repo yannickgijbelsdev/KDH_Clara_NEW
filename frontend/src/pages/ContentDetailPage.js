@@ -73,6 +73,30 @@ const typeIcons = {
   reference: BookOpen,
 };
 
+/** A status pill with a dot (or an avatar) and a hover hint. Replaces the old tick circles. */
+const CHIP_TONES = {
+  brand: { box: 'bg-[#7380b6]/10 text-[#5f6ca3] border-[#7380b6]/25', dot: 'bg-[#7380b6]' },
+  green: { box: 'bg-emerald-50 text-emerald-700 border-emerald-200', dot: 'bg-emerald-500' },
+  red: { box: 'bg-rose-50 text-rose-700 border-rose-200', dot: 'bg-rose-500' },
+  amber: { box: 'bg-amber-50 text-amber-800 border-amber-200', dot: 'bg-amber-500' },
+};
+function StatusChip({ label, hint, tone = 'brand', lead, pulse = false, testId }) {
+  const t = CHIP_TONES[tone] || CHIP_TONES.brand;
+  return (
+    <div className="relative group" data-testid={testId}>
+      <span className={`inline-flex items-center gap-2 h-9 ${lead ? 'pl-1.5' : 'pl-3'} pr-3.5 rounded-full border text-xs font-semibold cursor-help ${t.box}`}>
+        {lead || <span className={`w-2 h-2 rounded-full ${t.dot} ${pulse ? 'animate-pulse' : ''}`} />}
+        {label}
+      </span>
+      {hint && (
+        <span className="pointer-events-none absolute top-full left-1/2 -translate-x-1/2 mt-2 whitespace-nowrap bg-zinc-900 text-white text-xs px-2.5 py-1.5 rounded-lg shadow-lg opacity-0 group-hover:opacity-100 transition-opacity z-10">
+          {hint}
+        </span>
+      )}
+    </div>
+  );
+}
+
 const statusColors = {
   draft: 'bg-zinc-500/20 text-zinc-400',
   ready: 'bg-violet-500/20 text-violet-400',
@@ -910,51 +934,30 @@ const ContentDetailPage = () => {
               </button>
             )}
 
-            {/* Status checks — ready + approval, with hover tooltips */}
+            {/* Status as pills (same look as the Content Library): ready, then the approval state */}
             {content.status === 'ready' && (
-              <div className="relative group" data-testid="ready-check">
-                <span className="w-9 h-9 rounded-full bg-[#7c1ac8] flex items-center justify-center flex-shrink-0 cursor-help">
-                  <Check className="w-4 h-4 !text-white" strokeWidth={3} />
-                </span>
-                <span className="pointer-events-none absolute top-full left-1/2 -translate-x-1/2 mt-2 whitespace-nowrap bg-zinc-900 text-white text-xs px-2.5 py-1.5 rounded-lg shadow-lg opacity-0 group-hover:opacity-100 transition-opacity z-10">
-                  Ready — article is finished and awaiting approval
-                </span>
-              </div>
+              <StatusChip testId="ready-check" tone="brand" label="Ready" hint="Article is finished and waiting for approval" />
             )}
-
             {content.status === 'ready' && isApproved && (
-              <div className="relative group" data-testid="approved-check">
-                <span className="w-9 h-9 rounded-full bg-emerald-500 flex items-center justify-center flex-shrink-0 cursor-help">
-                  <Check className="w-4 h-4 !text-white" strokeWidth={3} />
-                </span>
-                <span className="pointer-events-none absolute top-full left-1/2 -translate-x-1/2 mt-2 whitespace-nowrap bg-zinc-900 text-white text-xs px-2.5 py-1.5 rounded-lg shadow-lg opacity-0 group-hover:opacity-100 transition-opacity z-10 flex items-center gap-1.5">
+              <StatusChip
+                testId="approved-check"
+                tone="green"
+                label="Approved"
+                hint={`Approved by ${content.approved_by_name || 'Unknown'}`}
+                lead={(
                   <img
                     src={getAvatarUrl({ avatar_url: content.approved_by_avatar, name: content.approved_by_name, id: content.approved_by })}
                     alt=""
-                    className="w-4 h-4 rounded-full object-cover bg-zinc-700"
+                    className="w-5 h-5 rounded-full object-cover ring-2 ring-white"
                   />
-                  Approved by {content.approved_by_name || 'Unknown'}
-                </span>
-              </div>
+                )}
+              />
             )}
-
             {content.status === 'ready' && isRejected && (
-              <div className="relative group">
-                <span className="w-9 h-9 rounded-full bg-[#7380b6] flex items-center justify-center flex-shrink-0 cursor-help">
-                  <X className="w-4 h-4 !text-white" strokeWidth={3} />
-                </span>
-                <span className="pointer-events-none absolute top-full left-1/2 -translate-x-1/2 mt-2 whitespace-nowrap bg-zinc-900 text-white text-xs px-2.5 py-1.5 rounded-lg shadow-lg opacity-0 group-hover:opacity-100 transition-opacity z-10">
-                  Rejected — needs changes before publishing
-                </span>
-              </div>
+              <StatusChip testId="rejected-check" tone="red" label="Changes needed" hint="Rejected: needs changes before publishing" />
             )}
-
             {content.status === 'ready' && !isApproved && !isRejected && (
-              <div className="relative group">
-                <span className="pointer-events-none absolute top-full left-1/2 -translate-x-1/2 mt-2 whitespace-nowrap bg-zinc-900 text-white text-xs px-2.5 py-1.5 rounded-lg shadow-lg opacity-0 group-hover:opacity-100 transition-opacity z-10">
-                  Pending approval — admin must review before publishing
-                </span>
-              </div>
+              <StatusChip testId="pending-check" tone="amber" label="Awaiting approval" hint="An admin must review this article before it can be published" pulse />
             )}
 
             {/* When content is Ready and pending approval, show Approve/Reject
