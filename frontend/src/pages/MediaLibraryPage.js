@@ -890,7 +890,7 @@ const MediaLibraryPage = () => {
 
             {/* Assets Grid */}
         {filteredAssets.length === 0 && currentChildren.length === 0 ? (
-          <div className="glass-card rounded-xl p-12 text-center">
+          <div className="clara-card p-12 text-center">
             <h3 className="text-lg font-semibold text-zinc-900 mb-2">No media files</h3>
             <p className="text-zinc-400 mb-4">
               {searchQuery || kindFilter !== 'all'
@@ -907,48 +907,51 @@ const MediaLibraryPage = () => {
             )}
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(230px,1fr))] gap-4" data-testid="media-grid">
           {filteredAssets.map((asset) => {
             const FileIcon = getFileIcon(asset.kind, asset.mime_type);
+            const isImage = asset.mime_type?.startsWith('image/');
+            const tone = asset.kind === 'audio' ? 'text-amber-500 bg-amber-500/10'
+              : asset.kind === 'video' ? 'text-violet-500 bg-violet-500/10'
+              : isImage ? 'text-emerald-500 bg-emerald-500/10'
+              : 'text-[#7380b6] bg-[#7380b6]/10';
             return (
               <DraggableAssetCard key={asset.id} asset={asset}>
                 <div
                   data-testid={`media-asset-${asset.id}`}
                   className={cn(
-                    "glass-card rounded-xl p-4 hover:border-[#7380b6]/30 transition-all group",
+                    "clara-card h-full overflow-hidden flex flex-col group transition-shadow hover:shadow-[0_0_0_1px_rgba(115,128,182,0.35),0_14px_32px_-10px_rgba(15,23,42,0.18)]",
                     canPreview(asset) && "cursor-pointer"
                   )}
                   onClick={() => canPreview(asset) && setPreviewAsset(asset)}
                 >
-                  <div className="flex items-start gap-3">
-                    <div className={cn(
-                      'p-3 rounded-lg flex-shrink-0',
-                      asset.kind === 'audio' ? 'bg-amber-500/20' : 
-                      asset.kind === 'video' ? 'bg-purple-500/20' :
-                      asset.mime_type?.startsWith('image/') ? 'bg-green-500/20' :
-                      'bg-blue-500/20'
-                    )}>
-                      <FileIcon className={cn(
-                        'w-6 h-6',
-                        asset.kind === 'audio' ? 'text-amber-500' : 
-                        asset.kind === 'video' ? 'text-purple-500' :
-                        asset.mime_type?.startsWith('image/') ? 'text-green-500' :
-                        'text-blue-500'
-                      )} />
+                  {/* Preview area */}
+                  {isImage ? (
+                    <MediaThumb src={getFileUrl(asset)} alt={asset.title} Icon={FileIcon} tone={tone} />
+                  ) : asset.kind === 'audio' ? (
+                    <div className="m-2 mb-0 rounded-[16px] aspect-[16/10] bg-gradient-to-br from-amber-500/15 via-amber-500/5 to-[#7380b6]/10 flex flex-col justify-end p-3" onClick={(e) => e.stopPropagation()}>
+                      <span className={cn('mb-auto w-9 h-9 rounded-full flex items-center justify-center', tone)}><FileIcon className="w-4 h-4" /></span>
+                      <ClaraAudio compact src={getFileUrl(asset)} title={asset.title} className="w-full shadow-sm" />
                     </div>
+                  ) : (
+                    <div className="clara-well m-2 mb-0 rounded-[16px] aspect-[16/10] flex flex-col items-center justify-center gap-2">
+                      <span className={cn('w-11 h-11 rounded-full flex items-center justify-center', tone)}><FileIcon className="w-5 h-5" /></span>
+                      {(asset.mime_type === 'application/pdf' || asset.mime_type === 'text/plain' || asset.kind === 'video') && (
+                        <span className="text-[11px] text-zinc-400">Click to preview</span>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Details */}
+                  <div className="flex items-start gap-2 px-4 pt-3 pb-4">
                     <div className="flex-1 min-w-0">
-                      <h3 className="font-medium text-zinc-900 truncate" title={asset.title}>
+                      <h3 className="text-[13.5px] font-medium text-zinc-900 truncate" title={asset.original_filename || asset.title}>
                         {asset.title}
                       </h3>
-                      <p className="text-xs text-zinc-500 truncate">
-                        {asset.original_filename}
+                      <p className="mt-0.5 text-[11.5px] text-zinc-400 tabular-nums truncate">
+                        {formatFileSize(asset.size)} · {formatDate(asset.created_at)}
                       </p>
                       <MediaUsageBadge asset={asset} mainSiteSlug={mainSiteSlug} />
-                      <div className="flex items-center gap-2 mt-1 text-xs text-zinc-400">
-                        <span>{formatFileSize(asset.size)}</span>
-                        <span>•</span>
-                        <span>{formatDate(asset.created_at)}</span>
-                      </div>
                     </div>
                     
                     <DropdownMenu>
@@ -956,7 +959,7 @@ const MediaLibraryPage = () => {
                         <Button
                           variant="ghost"
                           size="sm"
-                          className="opacity-0 group-hover:opacity-100 transition-opacity"
+                          className="h-7 w-7 p-0 -mr-1 shrink-0 rounded-full text-zinc-400 hover:text-zinc-900 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 transition-opacity"
                           onClick={(e) => e.stopPropagation()}
                           data-testid={`asset-menu-${asset.id}`}
                         >
@@ -1030,38 +1033,6 @@ const MediaLibraryPage = () => {
                       </DropdownMenuContent>
                     </DropdownMenu>
                   </div>
-
-                  {/* Image Thumbnail Preview */}
-                  {asset.mime_type?.startsWith('image/') && (
-                    <div className="mt-3 rounded-lg overflow-hidden bg-zinc-200 h-32">
-                      <img
-                        src={getFileUrl(asset)}
-                        alt={asset.title}
-                        className="w-full h-full object-cover"
-                      />
-                    </div>
-                  )}
-
-                  {/* Audio Player */}
-                  {asset.kind === 'audio' && (
-                    <div className="mt-3" onClick={(e) => e.stopPropagation()}>
-                      <ClaraAudio compact src={getFileUrl(asset)} title={asset.title} className="w-full" />
-                    </div>
-                  )}
-
-                  {/* Video Thumbnail */}
-                  {asset.kind === 'video' && (
-                    <div className="mt-3 rounded-lg overflow-hidden bg-zinc-200 h-32 flex items-center justify-center">
-                      <Tv className="w-8 h-8 text-purple-400" />
-                    </div>
-                  )}
-                  
-                  {/* Preview hint for PDF/text */}
-                  {(asset.mime_type === 'application/pdf' || asset.mime_type === 'text/plain') && (
-                    <div className="mt-3 flex items-center gap-2 text-xs text-zinc-500">
-                      <span>Click to preview</span>
-                    </div>
-                  )}
                 </div>
               </DraggableAssetCard>
             );
@@ -1074,7 +1045,7 @@ const MediaLibraryPage = () => {
         {/* Drag Overlay */}
         <DragOverlay>
           {activeAsset && (
-            <div className="glass-card rounded-xl p-4 opacity-90 shadow-2xl border-[#7380b6]/50">
+            <div className="clara-card px-4 py-3 opacity-95 shadow-2xl">
               <div className="flex items-center gap-3">
                 <div className={cn(
                   'p-2 rounded-lg',
@@ -1455,7 +1426,7 @@ const MediaLibraryPage = () => {
             <div className="flex-1 overflow-auto min-h-0">
               {/* Image Preview */}
               {getPreviewType(previewAsset) === 'image' && (
-                <div className="flex items-center justify-center p-4 bg-white/80 backdrop-blur rounded-lg">
+                <div className="flex items-center justify-center p-4 clara-well">
                   <img
                     src={getFileUrl(previewAsset)}
                     alt={previewAsset.title}
@@ -1466,7 +1437,7 @@ const MediaLibraryPage = () => {
 
               {/* PDF Preview */}
               {getPreviewType(previewAsset) === 'pdf' && (
-                <div className="w-full h-[60vh] bg-white/80 backdrop-blur rounded-lg overflow-hidden">
+                <div className="w-full h-[60vh] clara-well overflow-hidden">
                   <iframe
                     src={`${getFileUrl(previewAsset)}#toolbar=1&navpanes=0`}
                     className="w-full h-full"
@@ -1477,7 +1448,7 @@ const MediaLibraryPage = () => {
 
               {/* Audio Preview */}
               {getPreviewType(previewAsset) === 'audio' && (
-                <div className="p-8 bg-white/80 backdrop-blur rounded-lg">
+                <div className="p-8 clara-well">
                   <div className="flex flex-col items-center gap-6">
                     <div className="text-center">
                       <h3 className="text-lg font-medium text-zinc-900 mb-1">{previewAsset.title}</h3>
@@ -1497,7 +1468,7 @@ const MediaLibraryPage = () => {
 
               {/* Video Preview */}
               {getPreviewType(previewAsset) === 'video' && (
-                <div className="p-4 bg-white/80 backdrop-blur rounded-lg">
+                <div className="p-4 clara-well">
                   <video
                     controls
                     autoPlay
@@ -1518,7 +1489,7 @@ const MediaLibraryPage = () => {
 
               {/* Unsupported Preview */}
               {getPreviewType(previewAsset) === 'unsupported' && (
-                <div className="p-8 bg-white/80 backdrop-blur rounded-lg text-center">
+                <div className="p-8 clara-well text-center">
                   <h3 className="text-lg font-medium text-zinc-900 mb-2">Preview not available</h3>
                   <p className="text-zinc-400 mb-4">
                     This file type cannot be previewed. You can download it instead.
@@ -1802,6 +1773,20 @@ const DroppableFolderItem = ({
 };
 
 // Draggable asset card component
+// Image preview that falls back to the file icon when the image can't load.
+const MediaThumb = ({ src, alt, Icon, tone }) => {
+  const [failed, setFailed] = useState(false);
+  return (
+    <div className="clara-well m-2 mb-0 rounded-[16px] aspect-[16/10] overflow-hidden flex items-center justify-center">
+      {failed ? (
+        <span className={cn('w-11 h-11 rounded-full flex items-center justify-center', tone)}><Icon className="w-5 h-5" /></span>
+      ) : (
+        <img src={src} alt="" title={alt} loading="lazy" onError={() => setFailed(true)} className="w-full h-full object-cover" />
+      )}
+    </div>
+  );
+};
+
 const DraggableAssetCard = ({ asset, children }) => {
   const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({
     id: asset.id,
@@ -1816,7 +1801,7 @@ const DraggableAssetCard = ({ asset, children }) => {
       ref={setNodeRef}
       style={style}
       className={cn(
-        "relative group/drag",
+        "relative group/drag min-w-0",
         isDragging && "opacity-50 z-50"
       )}
     >
@@ -1824,10 +1809,10 @@ const DraggableAssetCard = ({ asset, children }) => {
       <div
         {...listeners}
         {...attributes}
-        className="absolute top-4 left-4 p-1.5 rounded bg-zinc-700/90 opacity-0 group-hover/drag:opacity-100 cursor-grab active:cursor-grabbing transition-opacity z-20 hover:bg-zinc-200 shadow-lg"
+        className="absolute top-4 left-4 p-1.5 rounded-full bg-black/55 backdrop-blur opacity-0 group-hover/drag:opacity-100 cursor-grab active:cursor-grabbing transition-opacity z-20 hover:bg-black/70 shadow-lg"
         title="Drag to a folder"
       >
-        <GripVertical className="w-4 h-4 text-zinc-600" />
+        <GripVertical className="w-4 h-4 text-white" />
       </div>
       {children}
     </div>
@@ -1863,14 +1848,14 @@ const TextFilePreview = ({ url }) => {
 
   if (error) {
     return (
-      <div className="p-8 bg-white/80 backdrop-blur rounded-lg text-center">
+      <div className="p-8 clara-well text-center">
         <p className="text-zinc-400">Failed to load file content</p>
       </div>
     );
   }
 
   return (
-    <div className="bg-white/80 backdrop-blur rounded-lg p-4 max-h-[60vh] overflow-auto">
+    <div className="clara-well p-4 max-h-[60vh] overflow-auto">
       <pre className="text-sm text-zinc-600 whitespace-pre-wrap font-mono">
         {content}
       </pre>
