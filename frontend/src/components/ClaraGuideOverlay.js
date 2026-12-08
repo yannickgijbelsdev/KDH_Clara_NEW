@@ -146,15 +146,16 @@ export default function ClaraGuideOverlay() {
   // Listen for highlight/navigation events (Clara scan guided fixes)
   useEffect(() => {
     const handleHighlight = (e) => {
-      findAndHighlight(e.detail.element, e.detail.description);
+      if (e.detail?.element) findAndHighlight(e.detail.element, e.detail.description);
     };
     const handleClear = () => clearHighlight();
     const handleNavigate = (e) => {
       // Navigation itself is handled by the clara-navigate listener in App
       // After navigation, optionally highlight
-      if (e.detail.highlightAfter) {
+      const after = e.detail?.highlightAfter;
+      if (after) {
         setTimeout(() => {
-          findAndHighlight(e.detail.highlightAfter, e.detail.description);
+          findAndHighlight(after, e.detail.description);
         }, 800);
       }
     };

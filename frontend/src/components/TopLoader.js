@@ -8,7 +8,8 @@ export function useTopLoader() {
   return useContext(LoadingContext);
 }
 
-const NAV_EVENT = 'clara-navigate';
+// Own event name: 'clara-navigate' belongs to Clara Scan's guided fixes.
+const NAV_EVENT = 'clara-route-change';
 let historyPatched = false;
 function patchHistory() {
   if (historyPatched || typeof window === 'undefined') return;
