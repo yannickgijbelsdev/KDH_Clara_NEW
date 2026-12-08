@@ -14,7 +14,7 @@ os.makedirs(UPLOAD_DIR, exist_ok=True)
 
 SKIP_COLLECTIONS = {
     "sessions", "rds_cache_logs", "shoutcast_logs", "shoutcast_cache",
-    "rds_output_history", "rds_named_output_history", "exchange_tokens", "log_read_status",
+    "rds_output_history", "rds_named_output_history", "staff_alert_log", "exchange_tokens", "log_read_status",
     "debug_snapshots", "platform_settings", "stale_config",
     "rds_output_states", "audio_trigger_states", "chat_read_status",
     "site_submission_views", "ticket_messages", "ticket_notifications",

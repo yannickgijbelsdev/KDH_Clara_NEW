@@ -15,6 +15,8 @@ export const KIND_LABELS = {
   system: 'System',
   flow: 'Clara Flows',
   call: 'Calls',
+  backup: 'Backups',
+  security: 'Security',
 };
 
 const InboxContext = createContext(null);

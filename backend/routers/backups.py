@@ -116,6 +116,8 @@ async def create_manual_backup(
         backup_type="manual",
         created_by=current_user.get("id", "unknown"),
     )
+    from services.staff_alerts import backup_finished
+    asyncio.create_task(backup_finished(result, current_user.get("name", "")))
 
     # Log and notify system admin
     asyncio.create_task(log_action(

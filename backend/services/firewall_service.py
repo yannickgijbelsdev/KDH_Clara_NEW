@@ -420,6 +420,8 @@ async def handle_failed_login(ip: str, email: str, main_site_id: str = None):
             True
         )
         logger.warning(f"FIREWALL: Auto-blocked {ip} for brute force ({attempts_in_window} attempts)")
+        from services.staff_alerts import ip_blocked
+        await ip_blocked(ip, f"{attempts_in_window} failed sign-ins in {window} min (last tried: {email}) · blocked for {ban_duration} min")
 
 
 async def handle_successful_login(ip: str, user_id: str, user_email: str, main_site_id: str = None):

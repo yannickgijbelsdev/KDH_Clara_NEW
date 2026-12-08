@@ -239,6 +239,8 @@ async def restore_backup(
     safety = await create_backup(
         main_site_id, backup_type="pre-restore", created_by=created_by
     )
+    from services.staff_alerts import backup_finished
+    await backup_finished(safety)
     if safety["status"] != "completed":
         raise ValueError(f"Pre-restore safety backup failed: {safety.get('error_message')}")
 
@@ -470,4 +472,6 @@ async def run_daily_backup():
     await cleanup_expired_backups()
 
     logger.info(f"Daily backup complete: {len(results)} sites processed")
+    from services.staff_alerts import daily_backups_finished
+    await daily_backups_finished(results)
     return results

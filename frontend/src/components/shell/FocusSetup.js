@@ -26,6 +26,8 @@ const KIND_HINTS = {
   call: 'Missed calls',
   flow: 'Clara Flows that notify you',
   social: 'Social channels',
+  security: 'Locked accounts and blocked sign-ins (Koodh Support)',
+  backup: 'Site backups (Koodh Support)',
   system: 'Other messages from Clara',
 };
 const DEFAULT_KINDS = ['reminder', 'mention'];

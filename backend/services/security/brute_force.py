@@ -85,6 +85,9 @@ async def record_failure(identifier: str, ip: str | None = None, reason: str = "
     if lock_seconds:
         log.warning("Brute-force lock: identifier=%s ip=%s failures=%d lock=%ds",
                     identifier, ip, failure_count, lock_seconds)
+        if identifier.startswith("email:"):
+            from services.staff_alerts import sign_in_locked
+            await sign_in_locked(identifier, ip, failure_count, lock_seconds, reason)
     return {
         "failure_count": failure_count,
         "locked": bool(lock_seconds),

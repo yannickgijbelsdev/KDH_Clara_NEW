@@ -50,6 +50,9 @@ async def _scan_failed_logins():
             description=f"{row['count']} failed login attempts in last 10 min for {key.get('email') or '?'} from {key.get('ip') or '?'}",
             details=row,
         )
+        from services.staff_alerts import suspicious_activity
+        await suspicious_activity(f"{row['count']} failed sign-ins in 10 min for {key.get('email') or '?'} from {key.get('ip') or '?'}",
+                                  key=f"stuffing:{key.get('email')}:{key.get('ip')}")
 
 
 async def _scan_off_hours_admin():

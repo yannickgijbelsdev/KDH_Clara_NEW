@@ -29,6 +29,8 @@ KINDS = {
     "system": "System",
     "flow": "Clara Flows",
     "call": "Calls",
+    "backup": "Backups",
+    "security": "Security",
 }
 
 ONLINE_GRACE = timedelta(seconds=75)
