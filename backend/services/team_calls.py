@@ -106,6 +106,10 @@ async def availability_detail(user_id: str, caller_id: Optional[str] = None) -> 
         doc = await db.user_presence.find_one({"user_id": user_id}, {"_id": 0, "status": 1, "status_since": 1, "online_until": 1, "focus": 1}) or {}
     last_seen = doc.get("online_until")
     connected = (last_seen or "") > iso()
+    # In a call right now: busy, whatever the chosen status (yellow).
+    in_call = await current_call_of(user_id)
+    if in_call:
+        return {"status": "in_call", "since": in_call["since"], "with": in_call["with"], "callable": False}
     if status in ("dnd", "away"):
         return {"status": status, "since": doc.get("status_since"), "callable": False}
     if not connected:
@@ -113,7 +117,23 @@ async def availability_detail(user_id: str, caller_id: Optional[str] = None) -> 
     if status == "focus":
         allowed = bool(caller_id) and caller_id in ((doc.get("focus") or {}).get("allow_people") or [])
         return {"status": "focus", "since": doc.get("status_since"), "until": (doc.get("focus") or {}).get("until"), "callable": allowed}
+    # Signed in, but no mouse or keyboard for a while (grey); calls still ring.
+    idle = await db.user_presence.find_one({"user_id": user_id}, {"_id": 0, "idle_since": 1})
+    if (idle or {}).get("idle_since"):
+        return {"status": "idle", "since": idle["idle_since"], "callable": True}
     return {"status": "online", "since": doc.get("status_since"), "callable": True}
+
+
+async def current_call_of(user_id: str) -> Optional[dict]:
+    """The call someone is in now, and with whom (names of the others)."""
+    call = await db.team_calls.find_one({"status": "active", "joined": user_id}, {"_id": 0, "joined": 1, "participants": 1, "started_at": 1})
+    if not call:
+        return None
+    others = [u for u in call.get("joined") or [] if u != user_id] or [u for u in call.get("participants") or [] if u != user_id]
+    names = []
+    for uid in others[:3]:
+        names.append((await user_card(uid)).get("name") or "a colleague")
+    return {"since": call.get("started_at"), "with": names, "count": len(others)}
 
 
 async def availability(user_id: str, caller_id: Optional[str] = None) -> str:

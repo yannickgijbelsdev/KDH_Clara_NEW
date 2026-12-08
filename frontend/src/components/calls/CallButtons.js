@@ -2,6 +2,11 @@ import { useContext, useEffect, useState } from 'react';
 import { Phone, Video } from 'lucide-react';
 import MainSiteContext from '../../context/MainSiteContext';
 import { STATUS_TEXT, fetchAvailability, sinceLabel, useTeamCall } from '../../lib/teamCalls';
+import { callLabel } from '../../lib/inbox';
+
+const PILL = { online: 'bg-emerald-50 text-emerald-700', in_call: 'bg-yellow-50 text-yellow-800', idle: 'bg-zinc-100 text-zinc-600', focus: 'bg-violet-50 text-violet-700', away: 'bg-amber-50 text-amber-700', dnd: 'bg-rose-50 text-rose-700' };
+const DOT = { online: 'bg-emerald-500', in_call: 'bg-yellow-400', idle: 'bg-zinc-400', focus: 'bg-violet-500', away: 'bg-amber-500', dnd: 'bg-rose-500' };
+const LABEL = { online: 'Online', idle: 'Signed in, not active', focus: 'Focus', away: 'Away', dnd: 'Do not disturb' };
 
 /**
  * Audio and video call buttons for a chat thread. A private chat calls the
@@ -21,6 +26,7 @@ export default function CallButtons({ thread, userId, siteMembers = [], small = 
   const [status, setStatus] = useState({});
   const [since, setSince] = useState({});
   const [callable, setCallable] = useState({});
+  const [withWhom, setWithWhom] = useState({});
   useEffect(() => {
     if (!key) return undefined;
     let alive = true;
@@ -29,6 +35,7 @@ export default function CallButtons({ thread, userId, siteMembers = [], small = 
       setStatus(r.status);
       setSince(r.since);
       setCallable(r.callable || {});
+      setWithWhom(r.with || {});
     });
     load();
     const id = setInterval(load, 30000);
@@ -54,12 +61,12 @@ export default function CallButtons({ thread, userId, siteMembers = [], small = 
     <span className="flex items-center gap-0.5">
       {solo && known && (
         <span
-          className={`mr-1 hidden sm:inline-flex items-center gap-1.5 h-6 px-2 rounded-full text-[11px] font-medium ${{ online: 'bg-emerald-50 text-emerald-700', focus: 'bg-violet-50 text-violet-700', away: 'bg-amber-50 text-amber-700', dnd: 'bg-rose-50 text-rose-700' }[status[targets[0]]] || 'bg-zinc-100 text-zinc-500'}`}
+          className={`mr-1 hidden sm:inline-flex items-center gap-1.5 h-6 px-2 rounded-full text-[11px] font-medium ${PILL[status[targets[0]]] || 'bg-zinc-100 text-zinc-500'}`}
           data-testid="chat-call-status"
         >
-          <span className={`w-1.5 h-1.5 rounded-full ${{ online: 'bg-emerald-500', focus: 'bg-violet-500', away: 'bg-amber-500', dnd: 'bg-rose-500' }[status[targets[0]]] || 'bg-zinc-400'}`} />
-          {{ online: 'Online', focus: 'Focus', away: 'Away', dnd: 'Do not disturb' }[status[targets[0]]] || 'Offline'}
-          {status[targets[0]] !== 'online' && since[targets[0]] && (
+          <span className={`w-1.5 h-1.5 rounded-full ${DOT[status[targets[0]]] || 'bg-zinc-400'}`} />
+          {status[targets[0]] === 'in_call' ? callLabel(withWhom[targets[0]]) : (LABEL[status[targets[0]]] || 'Offline')}
+          {!['online', 'in_call'].includes(status[targets[0]]) && since[targets[0]] && (
             <span className="font-normal opacity-75">· {sinceLabel(since[targets[0]])}</span>
           )}
         </span>

@@ -48,11 +48,35 @@ class StatusBody(BaseModel):
 
 
 async def _status_payload(user_id: str) -> dict:
+    from services.team_calls import current_call_of
     status = await inbox.get_status(user_id)
     out = {"status": status}
     if status == "focus":
         out["focus"] = await inbox.get_focus(user_id)
+    # What others see on top of the chosen status: in a call (yellow) or idle (grey).
+    call = await current_call_of(user_id)
+    doc = await db.user_presence.find_one({"user_id": user_id}, {"_id": 0, "idle_since": 1}) or {}
+    out["in_call"] = call
+    out["idle_since"] = doc.get("idle_since")
     return out
+
+
+class ActivityBody(BaseModel):
+    idle: bool
+
+
+@inbox_router.put("/activity")
+async def set_activity(body: ActivityBody, current_user: dict = Depends(get_current_user)):
+    """The browser reports when you've been inactive for a while, and when you're back."""
+    if body.idle:
+        # Keep the first moment you went idle ({"idle_since": None} also matches "not set").
+        await db.user_presence.update_one(
+            {"user_id": current_user["id"], "idle_since": None},
+            {"$set": {"idle_since": inbox.iso()}},
+        )
+    else:
+        await db.user_presence.update_one({"user_id": current_user["id"]}, {"$set": {"idle_since": None}})
+    return await _status_payload(current_user["id"])
 
 
 @inbox_router.get("/status")

@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { Check, Volume2, VolumeX } from 'lucide-react';
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuSeparator } from '../ui/dropdown-menu';
 import { getAvatarUrl } from '../../utils/avatar';
-import { STATUS_OPTIONS, useInbox } from '../../lib/inbox';
+import { AUTO_STATES, STATUS_OPTIONS, callLabel, useInbox } from '../../lib/inbox';
+import { useTeamCall } from '../../lib/teamCalls';
 import { playChime, setSound, soundOn } from '../../lib/chime';
 import SupportQueueButton from '../support/SupportQueue';
 import { DevModeButton } from '../dev/DevModeLayer';
@@ -13,7 +14,8 @@ import { DevModeButton } from '../dev/DevModeLayer';
  * status sits on top of it everywhere.
  */
 export default function ProfileDock({ user, badge = 0, children }) {
-  const { status, setStatus, focus, setFocusSetupOpen } = useInbox();
+  const { status, setStatus, focus, setFocusSetupOpen, idle } = useInbox();
+  const { call, people, joined } = useTeamCall();
   const [sound, setSoundState] = useState(soundOn);
   const [menuOpen, setMenuOpen] = useState(false);
   // Publish where the dock's top edge is, so the chat heads stack above it
@@ -29,7 +31,13 @@ export default function ProfileDock({ user, badge = 0, children }) {
     ro.observe(el);
     return () => { ro.disconnect(); root.style.removeProperty('--clara-dock-top'); };
   }, []);
-  const current = STATUS_OPTIONS.find((s) => s.id === status) || STATUS_OPTIONS[0];
+  const chosen = STATUS_OPTIONS.find((s) => s.id === status) || STATUS_OPTIONS[0];
+  // What colleagues see right now: a call (yellow) or inactivity (grey) goes over the chosen status.
+  const inCall = call?.phase === 'active';
+  const callWith = (joined || []).map((id) => people?.[id]?.name).filter(Boolean);
+  const current = inCall
+    ? { ...AUTO_STATES.in_call, label: callLabel(callWith) }
+    : idle && status === 'online' ? AUTO_STATES.idle : chosen;
   const avatar = getAvatarUrl(user);
   const initials = (user?.name || '?')
     .split(' ')
@@ -73,6 +81,15 @@ export default function ProfileDock({ user, badge = 0, children }) {
         </DropdownMenuTrigger>
         <DropdownMenuContent side="top" align="end" sideOffset={12} className="w-64 rounded-2xl border border-zinc-200 bg-white p-1.5 shadow-lg">
           <div className="px-1 pt-1 pb-1.5" data-testid="presence-menu">
+            {current !== chosen && (
+              <div className={`mb-1 flex items-center gap-2.5 px-2 py-1.5 rounded-xl ${current.chip}`} data-testid="presence-auto">
+                <span className={`w-2.5 h-2.5 rounded-full ${current.dot} shrink-0`} />
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[13px] font-medium truncate">{current.label}</span>
+                  <span className="block text-[11px] opacity-70">{inCall ? 'Colleagues see you are busy' : 'Move the mouse or type to be active again'}</span>
+                </span>
+              </div>
+            )}
             {STATUS_OPTIONS.map((s) => (
               <button
                 key={s.id}

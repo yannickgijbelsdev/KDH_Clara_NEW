@@ -49,6 +49,7 @@ async def create_session(request: Request, user: dict, team_id: str, auth_method
     # Signing in always puts you back on "online".
     from services import inbox
     await inbox.set_status(user["id"], "online")
+    await db.user_presence.update_one({"user_id": user["id"]}, {"$set": {"idle_since": None}})
     # Koodh Support Staff are put in the support queue straight away.
     try:
         from services.support_queue import sign_in_on_login

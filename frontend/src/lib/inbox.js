@@ -34,6 +34,7 @@ export function InboxProvider({ children }) {
   const [status, setStatusState] = useState('online');
   const [focus, setFocus] = useState(null);
   const [focusSetupOpen, setFocusSetupOpen] = useState(false);
+  const [idle, setIdle] = useState(false); // signed in, but no activity for a while
   const listeners = useRef(new Set());
   const userId = user?.id;
 
@@ -139,6 +140,50 @@ export function InboxProvider({ children }) {
     return () => clearTimeout(id);
   }, [status, focus?.until, loadStatus]);
 
+  // Inactivity: no mouse, keyboard or touch in any Clara tab for IDLE_MINUTES.
+  useEffect(() => {
+    if (!userId) return undefined;
+    const KEY = 'clara-last-activity';
+    const IDLE_MS = IDLE_MINUTES * 60 * 1000;
+    let idleNow = false;
+    let lastWrite = 0;
+    const mark = () => {
+      const now = Date.now();
+      if (now - lastWrite > 5000) {
+        lastWrite = now;
+        try { localStorage.setItem(KEY, String(now)); } catch { /* private mode */ }
+      }
+      if (idleNow) report(false);
+    };
+    const lastActivity = () => {
+      let t = lastWrite;
+      try { t = Math.max(t, Number(localStorage.getItem(KEY)) || 0); } catch { /* ignore */ }
+      return t || Date.now();
+    };
+    const report = (next) => {
+      idleNow = next;
+      setIdle(next);
+      axios.put(`${API}/inbox/activity`, { idle: next }).catch(() => {});
+    };
+    mark();
+    const events = ['pointermove', 'pointerdown', 'keydown', 'wheel', 'touchstart'];
+    events.forEach((e) => window.addEventListener(e, mark, { passive: true }));
+    const onVisible = () => { if (document.visibilityState === 'visible') mark(); };
+    document.addEventListener('visibilitychange', onVisible);
+    // Another tab became active again.
+    const onStorage = (e) => { if (e.key === KEY && idleNow) report(false); };
+    window.addEventListener('storage', onStorage);
+    const timer = setInterval(() => {
+      if (!idleNow && Date.now() - lastActivity() > IDLE_MS) report(true);
+    }, 30000);
+    return () => {
+      events.forEach((e) => window.removeEventListener(e, mark));
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('storage', onStorage);
+      clearInterval(timer);
+    };
+  }, [userId]);
+
   const dismissAway = useCallback(async () => {
     setAway(null);
     try { await axios.post(`${API}/inbox/away/seen`); } catch { /* not important */ }
@@ -146,14 +191,14 @@ export function InboxProvider({ children }) {
 
   const value = useMemo(() => ({
     unread, setUnread, refreshCount, subscribe, away, dismissAway, live, panelOpen, setPanelOpen, status, setStatus,
-    focus, focusSetupOpen, setFocusSetupOpen,
-  }), [unread, refreshCount, subscribe, away, dismissAway, live, panelOpen, status, setStatus, focus, focusSetupOpen]);
+    focus, focusSetupOpen, setFocusSetupOpen, idle,
+  }), [unread, refreshCount, subscribe, away, dismissAway, live, panelOpen, status, setStatus, focus, focusSetupOpen, idle]);
 
   return createElement(InboxContext.Provider, { value }, children);
 }
 
 export function useInbox() {
-  return useContext(InboxContext) || { unread: 0, setUnread: () => {}, refreshCount: () => {}, subscribe: () => () => {}, away: null, dismissAway: () => {}, live: false, panelOpen: false, setPanelOpen: () => {}, status: 'online', setStatus: () => {}, focus: null, focusSetupOpen: false, setFocusSetupOpen: () => {} };
+  return useContext(InboxContext) || { unread: 0, setUnread: () => {}, refreshCount: () => {}, subscribe: () => () => {}, away: null, dismissAway: () => {}, live: false, panelOpen: false, setPanelOpen: () => {}, status: 'online', setStatus: () => {}, focus: null, focusSetupOpen: false, setFocusSetupOpen: () => {}, idle: false };
 }
 
 export const inboxApi = {
@@ -168,6 +213,17 @@ export const inboxApi = {
   snooze: (id, minutes) => axios.post(`${API}/inbox/reminders/${id}/snooze`, { minutes }).then((r) => r.data),
   removeReminder: (id) => axios.delete(`${API}/inbox/reminders/${id}`).then((r) => r.data),
 };
+
+// After this long without mouse/keyboard you show as "Signed in, not active" (grey).
+export const IDLE_MINUTES = 10;
+
+/** Automatic states shown on top of the chosen status. */
+export const AUTO_STATES = {
+  in_call: { label: 'In a call', dot: 'bg-yellow-400', chip: 'bg-yellow-50 text-yellow-800' },
+  idle: { label: 'Signed in, not active', dot: 'bg-zinc-400', chip: 'bg-zinc-100 text-zinc-600' },
+};
+
+export const callLabel = (names = []) => (names.length ? `In a call with ${names.length > 2 ? `${names[0]} and ${names.length - 1} others` : names.join(' and ')}` : 'In a call');
 
 export const STATUS_OPTIONS = [
   { id: 'online', label: 'Online', hint: 'All notifications, right away', dot: 'bg-emerald-500' },

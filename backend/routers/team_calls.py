@@ -37,6 +37,7 @@ async def get_availability(user_ids: str = "", current_user: dict = Depends(get_
         "status": {u: d["status"] for u, d in detail.items()},
         "since": {u: d.get("since") for u, d in detail.items()},
         "callable": {u: d.get("callable", False) for u, d in detail.items()},
+        "with": {u: d["with"] for u, d in detail.items() if d.get("with")},
     }
 
 

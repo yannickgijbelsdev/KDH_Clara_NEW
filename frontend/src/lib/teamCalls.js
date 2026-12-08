@@ -13,12 +13,14 @@ const FALLBACK_ICE = [{ urls: ['stun:stun.l.google.com:19302'] }];
 const TeamCallContext = createContext(null);
 
 export const STATUS_TEXT = {
+  in_call: 'is in a call',
+  idle: 'is signed in but not active',
   focus: 'is focusing',
   dnd: 'is on Do not disturb',
   away: 'is away',
   offline: 'is not online',
 };
-const STATUS_SHORT = { focus: 'focusing', dnd: 'Do not disturb', away: 'away', offline: 'offline' };
+const STATUS_SHORT = { in_call: 'in a call', idle: 'not active', focus: 'focusing', dnd: 'Do not disturb', away: 'away', offline: 'offline' };
 
 /** "since 14:20", "since yesterday 18:05" or "since Mon 7 Dec". */
 export function sinceLabel(iso) {
@@ -59,12 +61,12 @@ function explainUnavailable(people = [], { during = false, nobody = false } = {}
 }
 
 export async function fetchAvailability(userIds, { withSince = false } = {}) {
-  if (!userIds?.length) return withSince ? { status: {}, since: {}, callable: {} } : {};
+  if (!userIds?.length) return withSince ? { status: {}, since: {}, callable: {}, with: {} } : {};
   try {
     const { data } = await axios.get(`${API}/team-calls/availability`, { params: { user_ids: userIds.join(',') } });
-    return withSince ? { status: data?.status || {}, since: data?.since || {}, callable: data?.callable || {} } : (data?.callable || {});
+    return withSince ? { status: data?.status || {}, since: data?.since || {}, callable: data?.callable || {}, with: data?.with || {} } : (data?.callable || {});
   } catch {
-    return withSince ? { status: {}, since: {}, callable: {} } : {};
+    return withSince ? { status: {}, since: {}, callable: {}, with: {} } : {};
   }
 }
 
