@@ -3,6 +3,9 @@ import { Copy } from 'lucide-react';
 import { Input } from './ui/input';
 import { Label } from './ui/label';
 
+// Clara Campaigns shows charts of the scans; the API link travels in the URL fragment, never to a server log.
+const CAMPAIGNS_URL = (process.env.REACT_APP_CAMPAIGNS_URL || 'https://campaigns.koodh.com').replace(/\/$/, '');
+
 const copy = async (text, what) => {
   try {
     await navigator.clipboard.writeText(text);
@@ -37,6 +40,11 @@ export const QrTrackingPanel = ({ text, isLink, info }) => {
         <span data-testid="qr-scan-count"><b>{info.scan_count || 0}</b> scans · <b>{info.unique_scan_count || 0}</b> unique</span>
       </div>
       <CopyRow label="API link (Clara Campaigns)" value={info.api_url} testId="qr-api-url" />
+      <a href={`${CAMPAIGNS_URL}/qr#add=${encodeURIComponent(info.api_url)}`} target="_blank" rel="noopener noreferrer"
+        className="inline-flex h-8 items-center rounded-full bg-[#7380b6] px-3.5 text-xs font-medium text-white hover:bg-[#5f6ca3]"
+        data-testid="qr-follow-in-campaigns">
+        Follow in Clara Campaigns
+      </a>
       <CopyRow label="Tracking link" value={info.tracking_url} testId="qr-tracking-url" />
     </div>
   );
