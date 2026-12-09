@@ -14,6 +14,10 @@ PUBLIC_ROUTES = {
     "/api/auth/refresh",
     "/api/auth/register",
     "/api/auth/subdomain-config",
+    # Koodh Support for Clara Campaigns: server-to-server, protected by CAMPAIGNS_SUPPORT_KEY
+    "/api/support-bridge/tickets",
+    "/api/support-bridge/tickets/{ticket_id}",
+    "/api/support-bridge/tickets/{ticket_id}/messages",
     # Health and public config
     "/api/",
     "/api/branding",

@@ -80,6 +80,7 @@ from routers.canva import canva_router
 from routers.domains import domains_router
 from routers.wp_security import wp_security_router
 from routers.support_tickets import support_router
+from routers.support_bridge import bridge_router
 from routers.enterprise_assistant import enterprise_router
 from routers.rds_stations import rds_stations_router
 from routers.clara_test_agent import clara_test_router
@@ -202,6 +203,7 @@ api_router.include_router(canva_router)
 api_router.include_router(domains_router)
 api_router.include_router(wp_security_router)
 api_router.include_router(support_router)
+api_router.include_router(bridge_router)
 api_router.include_router(enterprise_router)
 api_router.include_router(data_transfer_router)
 api_router.include_router(video_router)
