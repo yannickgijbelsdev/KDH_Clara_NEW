@@ -11,7 +11,10 @@ Protection:
 - no key set → the bridge is off (503); a wrong key → 401, compared in constant time;
 - every route needs the Campaigns user id, and a person only ever sees and
   answers their own tickets (user ids are namespaced `campaigns:<id>`);
-- sizes are capped; staff-only fields (diagnostics, internal notes) are never returned.
+- sizes are capped; staff-only fields (diagnostics, internal notes) are never returned;
+- files (screen recordings, images) are only accepted as video/webm, video/mp4 or
+  common image types, and only served back from a ticket the person owns, by id —
+  never by storage path.
 """
 import asyncio
 import hmac
@@ -20,12 +23,13 @@ import uuid
 from datetime import datetime, timezone
 from typing import Optional
 
-from fastapi import APIRouter, Header, HTTPException, Query
+from fastapi import APIRouter, File, Form, Header, HTTPException, Query, Response, UploadFile
 from pydantic import BaseModel, Field
 
 from database import db
 from routers.support_tickets import _clean_diagnostics, _get_ticket_recipients, _send_ticket_email, _ticket_email_html
 from services.inbox import notify_later
+from services.object_storage import get_object as s3_get_object, upload_file as s3_upload_file
 from services.support_queue import queue_staff
 
 bridge_router = APIRouter(prefix="/support-bridge", tags=["Support bridge (Clara Campaigns)"])
@@ -33,6 +37,11 @@ bridge_router = APIRouter(prefix="/support-bridge", tags=["Support bridge (Clara
 SOURCE = "Clara Campaigns"
 USER_PREFIX = "campaigns:"
 MESSAGE_FIELDS = ("id", "sender_name", "sender_role", "text", "created_at")
+ATTACHMENT_FIELDS = ("id", "filename", "content_type", "size", "is_recording")
+VIDEO_TYPES = {"video/webm": "webm", "video/mp4": "mp4"}
+IMAGE_TYPES = {"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif"}
+MAX_RECORDING = 50 * 1024 * 1024
+MAX_IMAGE = 5 * 1024 * 1024
 
 
 def _check_key(key: Optional[str]):
@@ -57,7 +66,11 @@ def _now() -> str:
 def _public_ticket(t: dict, with_messages: bool = False) -> dict:
     out = {k: t.get(k) for k in ("id", "subject", "status", "created_at", "updated_at", "has_unread_user", "assigned_to_name")}
     if with_messages:
-        out["messages"] = [{k: m.get(k) for k in MESSAGE_FIELDS} for m in t.get("messages") or [] if not m.get("internal")]
+        out["messages"] = [
+            {**{k: m.get(k) for k in MESSAGE_FIELDS},
+             "attachments": [{k: a.get(k) for k in ATTACHMENT_FIELDS} for a in m.get("attachments") or [] if a.get("id")]}
+            for m in t.get("messages") or [] if not m.get("internal")
+        ]
     return out
 
 
@@ -168,3 +181,92 @@ async def bridge_reply(ticket_id: str, body: BridgeMessage, x_bridge_key: Option
     t["messages"] = [*(t.get("messages") or []), msg]
     t.update(upd)
     return _public_ticket(t, with_messages=True)
+
+
+def _sniff(head: bytes, content_type: str) -> bool:
+    """The bytes must really be what the type says (no HTML posing as a video)."""
+    if content_type == "video/webm":
+        return head.startswith(b"\x1a\x45\xdf\xa3")
+    if content_type == "video/mp4":
+        return head[4:8] == b"ftyp"
+    if content_type == "image/png":
+        return head.startswith(b"\x89PNG\r\n\x1a\n")
+    if content_type == "image/jpeg":
+        return head.startswith(b"\xff\xd8\xff")
+    if content_type == "image/gif":
+        return head[:6] in (b"GIF87a", b"GIF89a")
+    if content_type == "image/webp":
+        return head[:4] == b"RIFF" and head[8:12] == b"WEBP"
+    return False
+
+
+@bridge_router.post("/tickets/{ticket_id}/files")
+async def bridge_upload(
+    ticket_id: str,
+    user: str = Query(..., max_length=64),
+    kind: str = Form("image"),
+    text: str = Form("", max_length=2000),
+    file: UploadFile = File(...),
+    x_bridge_key: Optional[str] = Header(None),
+):
+    """Add a screen recording or an image to the person's own ticket, as a message."""
+    _check_key(x_bridge_key)
+    uid = _uid(user)
+    t = await _own(ticket_id, uid)
+    if t.get("status") == "closed":
+        raise HTTPException(status_code=400, detail="This ticket is closed. Open a new one if you still need help.")
+    content_type = (file.content_type or "").split(";")[0].strip().lower()
+    recording = kind == "recording"
+    allowed = VIDEO_TYPES if recording else IMAGE_TYPES
+    if content_type not in allowed:
+        raise HTTPException(status_code=400, detail="Send a screen recording (WebM or MP4) or an image (PNG, JPG, WebP, GIF).")
+    limit = MAX_RECORDING if recording else MAX_IMAGE
+    data = await file.read(limit + 1)
+    if len(data) > limit:
+        raise HTTPException(status_code=400, detail=f"That file is too large (max {limit // 1048576} MB).")
+    if not data or not _sniff(data[:16], content_type):
+        raise HTTPException(status_code=400, detail="That file couldn't be read. Try again.")
+    filename = f"{'recording' if recording else 'image'}.{allowed[content_type]}"
+    try:
+        stored = await asyncio.to_thread(s3_upload_file, data, filename, content_type, "recordings" if recording else "tickets")
+    except Exception:
+        raise HTTPException(status_code=502, detail="The file couldn't be stored. Try again in a moment.")
+    now = _now()
+    attachment = {"id": str(uuid.uuid4())[:8], "filename": filename, "content_type": content_type,
+                  "storage_path": stored["storage_path"], "url": f"/api/support-tickets/files/{stored['storage_path']}",
+                  "size": len(data), "uploaded_at": now}
+    if recording:
+        attachment["is_recording"] = True
+    msg = {"id": str(uuid.uuid4())[:8], "sender_id": uid, "sender_name": t.get("user_name") or "",
+           "sender_role": "user", "text": text.strip() or ("Screen recording" if recording else "Image"),
+           "attachments": [attachment], "created_at": now}
+    upd = {"updated_at": now, "has_unread_admin": True, "has_unread_user": False}
+    if t.get("status") == "solved":
+        upd["status"] = "open"
+    await db.support_tickets.update_one({"id": ticket_id}, {"$set": upd, "$push": {"messages": msg}})
+    staff = await queue_staff("in_app")
+    notify_later([a["id"] for a in staff], "ticket",
+                 f"{t.get('user_name') or 'A Campaigns user'} added a {'screen recording' if recording else 'picture'} to “{t['subject']}”",
+                 msg["text"][:200], link=f"/network?section=support-tickets&ticket={ticket_id}",
+                 actor={"id": uid, "name": t.get("user_name")})
+    t["messages"] = [*(t.get("messages") or []), msg]
+    t.update(upd)
+    return _public_ticket(t, with_messages=True)
+
+
+@bridge_router.get("/tickets/{ticket_id}/files/{attachment_id}")
+async def bridge_file(ticket_id: str, attachment_id: str, user: str = Query(..., max_length=64),
+                      x_bridge_key: Optional[str] = Header(None)):
+    """A file from the person's own ticket (theirs or one Koodh Support sent them)."""
+    _check_key(x_bridge_key)
+    t = await _own(ticket_id, _uid(user))
+    found = next((a for m in t.get("messages") or [] if not m.get("internal")
+                  for a in m.get("attachments") or [] if a.get("id") == attachment_id and a.get("storage_path")), None)
+    if not found:
+        raise HTTPException(status_code=404, detail="File not found")
+    try:
+        data, content_type = await asyncio.to_thread(s3_get_object, found["storage_path"])
+    except Exception:
+        raise HTTPException(status_code=404, detail="File not found")
+    return Response(content=data, media_type=found.get("content_type") or content_type,
+                    headers={"Cache-Control": "private, max-age=300", "X-Content-Type-Options": "nosniff"})

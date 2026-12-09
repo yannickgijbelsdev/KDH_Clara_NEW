@@ -77,3 +77,55 @@ def test_reply_reopens_a_solved_ticket_but_not_a_closed_one(client, db):
 def test_sizes_are_capped(client):
     r = client.post("/api/support-bridge/tickets", json={"user": ANN, "subject": "x" * 300, "description": "y"}, headers=H)
     assert r.status_code == 422
+
+
+WEBM = b"\x1a\x45\xdf\xa3" + b"\x00" * 64
+PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
+
+
+@pytest.fixture
+def storage(monkeypatch):
+    import routers.support_bridge as bridge
+    files = {}
+
+    def upload(data, filename, content_type, folder="uploads"):
+        path = f"clara-radio/{folder}/{len(files)}-{filename}"
+        files[path] = (data, content_type)
+        return {"storage_path": path}
+
+    monkeypatch.setattr(bridge, "s3_upload_file", upload)
+    monkeypatch.setattr(bridge, "s3_get_object", lambda path: files[path])
+    return files
+
+
+def _upload(client, tid, user="u-ann", kind="recording", data=WEBM, ctype="video/webm", text="Screen recording (0:12)"):
+    return client.post(f"/api/support-bridge/tickets/{tid}/files?user={user}", headers=H,
+                       data={"kind": kind, "text": text}, files={"file": ("x", data, ctype)})
+
+
+def test_screen_recording_reaches_staff_and_comes_back_only_to_its_owner(client, tokens, db, storage):
+    t = _new(client)
+    r = _upload(client, t["id"])
+    assert r.status_code == 200, r.text
+    att = r.json()["messages"][-1]["attachments"][0]
+    assert att["is_recording"] and att["content_type"] == "video/webm" and "storage_path" not in att
+    # Staff open it from Clara's own support screen.
+    stored = asyncio.run(db.support_tickets.find_one({"id": t["id"]}))
+    path = stored["messages"][-1]["attachments"][0]["storage_path"]
+    assert stored["has_unread_admin"] and path.startswith("clara-radio/recordings/")
+    # The owner gets it back by id; someone else doesn't.
+    url = f"/api/support-bridge/tickets/{t['id']}/files/{att['id']}"
+    ok = client.get(url + "?user=u-ann", headers=H)
+    assert ok.status_code == 200 and ok.content == WEBM and ok.headers["content-type"].startswith("video/webm")
+    assert client.get(url + "?user=u-bob", headers=H).status_code == 404
+    assert client.get(url + "?user=u-ann").status_code == 401
+    assert _upload(client, t["id"], user="u-bob").status_code == 404
+
+
+def test_only_real_videos_and_images_are_accepted(client, storage):
+    t = _new(client)
+    assert _upload(client, t["id"], ctype="text/html", data=b"<script>alert(1)</script>").status_code == 400
+    assert _upload(client, t["id"], data=b"<html>not a video</html>").status_code == 400  # says webm, isn't
+    assert _upload(client, t["id"], kind="image", ctype="video/webm").status_code == 400
+    assert _upload(client, t["id"], kind="image", data=PNG, ctype="image/png", text="").status_code == 200
+    assert not storage or all(p.startswith("clara-radio/") for p in storage)

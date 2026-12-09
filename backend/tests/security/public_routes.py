@@ -18,6 +18,8 @@ PUBLIC_ROUTES = {
     "/api/support-bridge/tickets",
     "/api/support-bridge/tickets/{ticket_id}",
     "/api/support-bridge/tickets/{ticket_id}/messages",
+    "/api/support-bridge/tickets/{ticket_id}/files",
+    "/api/support-bridge/tickets/{ticket_id}/files/{attachment_id}",
     # Health and public config
     "/api/",
     "/api/branding",
