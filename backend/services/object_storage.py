@@ -65,6 +65,13 @@ def get_object(path: str) -> tuple:
     return data, content_type
 
 
+def delete_object(path: str) -> None:
+    """Remove a file for good (missing files are fine)."""
+    if not is_s3_configured():
+        raise RuntimeError("S3 storage is not configured")
+    get_s3_client().delete_object(Bucket=S3_BUCKET, Key=path)
+
+
 def upload_file(data: bytes, filename: str, content_type: str, folder: str = "uploads") -> dict:
     """Upload a file and return storage metadata."""
     ext = filename.rsplit(".", 1)[-1] if "." in filename else "bin"

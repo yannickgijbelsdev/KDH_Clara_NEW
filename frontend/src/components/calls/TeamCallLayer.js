@@ -108,6 +108,32 @@ function ControlButton({ on = true, danger, label, onClick, children, testId }) 
   );
 }
 
+/** Sharing your screen: share it, or share it and record the call. */
+function ShareChoice({ onShare, onClose }) {
+  useEffect(() => {
+    const k = (e) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, [onClose]);
+  return (
+    <motion.div initial={{ opacity: 0, y: 8, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 8, scale: 0.97 }}
+      className="absolute bottom-14 left-1/2 -translate-x-1/2 w-72 rounded-2xl bg-zinc-900 border border-white/10 shadow-2xl p-2 z-10 text-left"
+      role="dialog" aria-label="Share your screen" data-testid="team-call-share-choice">
+      <div className="px-2.5 pt-1.5 pb-2 text-[12px] text-zinc-400">Share your screen</div>
+      <button type="button" onClick={() => onShare(false)} data-testid="team-call-share-only"
+        className="w-full rounded-xl px-3 py-2.5 hover:bg-white/10 text-left">
+        <span className="block text-sm font-medium text-white">Share only</span>
+        <span className="block text-[11.5px] text-zinc-400">Nothing is recorded.</span>
+      </button>
+      <button type="button" onClick={() => onShare(true)} data-testid="team-call-share-record"
+        className="w-full rounded-xl px-3 py-2.5 hover:bg-white/10 text-left">
+        <span className="flex items-center gap-2 text-sm font-medium text-white"><span className="w-2 h-2 rounded-full bg-rose-500" />Share and record</span>
+        <span className="block text-[11.5px] text-zinc-400">Records your screen and everyone's voices. Everyone in the call sees that it's being recorded.</span>
+      </button>
+    </motion.div>
+  );
+}
+
 function AddPeople({ call, people, onInvite, onClose }) {
   const [members, setMembers] = useState(null);
   useEffect(() => {
@@ -137,6 +163,7 @@ export default function TeamCallLayer() {
   const { call, people, joined, remote, local, me, accept, decline, hangup, toggleMute, toggleCamera, toggleShare, invite, recording, canRecord, startRecording, stopRecording } = useTeamCall();
   const [big, setBig] = useState(false);
   const [adding, setAdding] = useState(false);
+  const [shareChoice, setShareChoice] = useState(false);
   useEffect(() => { if (!call) { setBig(false); setAdding(false); } }, [call]);
 
   const others = Object.values(people || {}).filter((p) => p.id !== me);
@@ -255,9 +282,26 @@ export default function TeamCallLayer() {
               {local.camera ? <Video className="w-5 h-5" /> : <VideoOff className="w-5 h-5" />}
             </ControlButton>
             {navigator.mediaDevices?.getDisplayMedia && (
-              <ControlButton on={!local.sharing} label={local.sharing ? 'Stop sharing' : 'Share screen'} onClick={toggleShare}>
-                <MonitorUp className="w-5 h-5" />
-              </ControlButton>
+              <div className="relative">
+                <ControlButton on={!local.sharing} label={local.sharing ? 'Stop sharing' : 'Share screen'} testId="team-call-share"
+                  onClick={() => {
+                    // Offer to record too, unless that's not possible or already happening.
+                    if (!local.sharing && call.id && call.phase === 'active' && canRecord && !recording) setShareChoice((v) => !v);
+                    else toggleShare();
+                  }}>
+                  <MonitorUp className="w-5 h-5" />
+                </ControlButton>
+                <AnimatePresence>
+                  {shareChoice && (
+                    <ShareChoice onClose={() => setShareChoice(false)}
+                      onShare={async (record) => {
+                        setShareChoice(false);
+                        const started = await toggleShare();
+                        if (started && record) startRecording();
+                      }} />
+                  )}
+                </AnimatePresence>
+              </div>
             )}
             {call.id && call.phase === 'active' && canRecord && (!recording || recording.mine) && (
               <ControlButton on={!recording} label={recording ? 'Stop recording' : 'Record this call (everyone sees it)'} onClick={recording ? stopRecording : startRecording} testId="team-call-record">

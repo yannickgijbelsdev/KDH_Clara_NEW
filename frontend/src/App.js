@@ -13,6 +13,7 @@ import { ImpersonationBar } from './components/shell/Impersonation';
 import { InboxProvider } from './lib/inbox';
 import { TeamCallProvider } from './lib/teamCalls';
 import TeamCallLayer from './components/calls/TeamCallLayer';
+import RecordingReview from './components/calls/RecordingReview';
 import FocusSetup from './components/shell/FocusSetup';
 import { InboxLayer } from './components/inbox/NotificationCenter';
 import { SupportLayer, SupportRoute } from './components/support/SupportCenter';
@@ -369,6 +370,7 @@ function App() {
               <SupportQueueBar />
               <SeasonalTheme />
               <TeamCallLayer />
+              <RecordingReview />
             </TeamCallProvider>
             </InboxProvider>
             </CallProvider>

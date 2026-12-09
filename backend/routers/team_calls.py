@@ -1,7 +1,11 @@
 """REST side of internal team calls: ICE servers and call history."""
 import asyncio
 
+from datetime import datetime, timedelta, timezone
+from typing import List, Literal
+
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from pydantic import BaseModel, Field
 from fastapi.responses import Response
 
 from database import db
@@ -66,6 +70,105 @@ async def upload_recording(call_id: str, file: UploadFile = File(...), seconds: 
     ext = "mp4" if content_type.endswith("mp4") else ("ogg" if content_type.endswith("ogg") else "webm")
     stored = await asyncio.to_thread(upload_file, data, f"call-{call_id}.{ext}", content_type, "call-recordings")
     return await team_calls.add_recording(call_id, current_user, stored["storage_path"], content_type, len(data), seconds)
+
+
+# ── Keeping recordings: after 30 days whoever made one decides to keep or delete it ──
+
+REVIEW_DAYS = 30
+
+
+def _now():
+    return datetime.now(timezone.utc)
+
+
+def _due(rec: dict, now: datetime) -> bool:
+    """A recording asks for a decision once it's 30 days old, and again 30 days after it was kept."""
+    when = rec.get("review_after") or rec.get("at")
+    try:
+        t = datetime.fromisoformat(str(when).replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    if t.tzinfo is None:
+        t = t.replace(tzinfo=timezone.utc)
+    return t + (timedelta(0) if rec.get("review_after") else timedelta(days=REVIEW_DAYS)) <= now
+
+
+@team_calls_router.get("/recordings/review")
+async def recordings_to_review(current_user: dict = Depends(get_current_user)):
+    """Your own recordings that are 30 days old (or were kept 30 days ago): keep or delete them."""
+    uid = current_user["id"]
+    now = _now()
+    out = []
+    async for call in db.team_calls.find({"recordings.by": uid}, {"_id": 0, "id": 1, "recordings": 1, "participants": 1, "video": 1, "started_at": 1, "main_site_id": 1}):
+        names = []
+        for p in (call.get("participants") or [])[:6]:
+            if p == uid:
+                continue
+            u = await db.users.find_one({"id": p}, {"_id": 0, "name": 1})
+            if u and u.get("name"):
+                names.append(u["name"])
+        for rec in call.get("recordings") or []:
+            if rec.get("by") != uid or not _due(rec, now):
+                continue
+            out.append({"call_id": call["id"], "id": rec["id"], "at": rec.get("at"), "seconds": rec.get("seconds"), "size": rec.get("size"),
+                        "video": rec.get("video"), "with": names, "kept_before": bool(rec.get("review_after"))})
+    out.sort(key=lambda r: r.get("at") or "")
+    return {"recordings": out, "days": REVIEW_DAYS}
+
+
+class RecordingDecision(BaseModel):
+    call_id: str = Field(max_length=64)
+    id: str = Field(max_length=32)
+    action: Literal["keep", "delete"]
+
+
+class RecordingDecisions(BaseModel):
+    decisions: List[RecordingDecision] = Field(max_length=500)
+
+
+async def _delete_recording(call_id: str, rec: dict):
+    from services.object_storage import delete_object
+    try:
+        await asyncio.to_thread(delete_object, rec["storage_path"])
+    except Exception:
+        # Storage may already be gone; the call should still forget it.
+        pass
+    await db.team_calls.update_one({"id": call_id}, {"$pull": {"recordings": {"id": rec["id"]}}})
+    await db.chat_messages.update_many({"kind": "call", "call.id": call_id}, {"$pull": {"call.recordings": {"id": rec["id"]}}})
+
+
+@team_calls_router.post("/recordings/review")
+async def decide_recordings(data: RecordingDecisions, current_user: dict = Depends(get_current_user)):
+    """Keep (asked again in 30 days) or delete for good. Only for recordings you made yourself."""
+    uid = current_user["id"]
+    kept = deleted = 0
+    next_review = (_now() + timedelta(days=REVIEW_DAYS)).isoformat()
+    for d in data.decisions:
+        call = await db.team_calls.find_one({"id": d.call_id}, {"_id": 0, "recordings": 1})
+        rec = next((r for r in (call or {}).get("recordings") or [] if r.get("id") == d.id), None)
+        if not rec or rec.get("by") != uid:
+            continue
+        if d.action == "delete":
+            await _delete_recording(d.call_id, rec)
+            deleted += 1
+        else:
+            await db.team_calls.update_one({"id": d.call_id, "recordings.id": d.id},
+                                           {"$set": {"recordings.$.review_after": next_review, "recordings.$.kept_at": _now().isoformat()}})
+            kept += 1
+    return {"kept": kept, "deleted": deleted}
+
+
+@team_calls_router.delete("/{call_id}/recordings/{rec_id}")
+async def delete_recording(call_id: str, rec_id: str, current_user: dict = Depends(get_current_user)):
+    """Delete one of your own recordings now."""
+    call = await _call_for_participant(call_id, current_user)
+    rec = next((r for r in call.get("recordings") or [] if r["id"] == rec_id), None)
+    if not rec:
+        raise HTTPException(status_code=404, detail="Recording not found")
+    if rec.get("by") != current_user["id"]:
+        raise HTTPException(status_code=403, detail="Only the person who made the recording can delete it.")
+    await _delete_recording(call_id, rec)
+    return {"ok": True}
 
 
 @team_calls_router.get("/{call_id}/recordings/{rec_id}")

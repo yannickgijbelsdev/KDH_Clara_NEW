@@ -511,9 +511,10 @@ export function TeamCallProvider({ children }) {
       screenTrack.current = null;
       replaceVideo(s.stream?.getVideoTracks()[0] || null);
       const next = { ...s, sharing: false };
+      localRef.current = next;
       setLocal(next);
       pushState(next);
-      return;
+      return false;
     }
     try {
       const display = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
@@ -522,9 +523,12 @@ export function TeamCallProvider({ children }) {
       replaceVideo(track);
       track.onended = () => { if (screenTrack.current === track) toggleShare(); };
       const next = { ...s, sharing: true, screen: display };
+      // Set it now, so a recording started right after sharing already includes the screen.
+      localRef.current = next;
       setLocal(next);
       pushState(next);
-    } catch { /* picker closed */ }
+      return true;
+    } catch { return false; /* picker closed */ }
   }, []);
 
   const startRecording = useCallback(() => {
