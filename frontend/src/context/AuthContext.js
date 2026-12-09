@@ -129,6 +129,8 @@ export const AuthProvider = ({ children }) => {
           applyToken(result.token, result.expires_at);
           applySessionExpiry(result.session_expires_at);
           setUser(result.user);
+          fetchUser({ silent: true });
+          return;
         }
         setLoading(false);
       }).catch(() => setLoading(false));
@@ -243,6 +245,13 @@ export const AuthProvider = ({ children }) => {
     applySessionExpiry(data.session_expires_at);
     setUser(userData);
     setShowSessionWarning(false);
+    // The sign-in answer is a short version of the profile; fill in the rest
+    // (avatar, support/dev access) right away instead of on the next reload.
+    axios.get(`${API}/auth/me`, { headers: { 'Cache-Control': 'no-cache', Authorization: `Bearer ${data.token}` } })
+      .then((r) => setUser((prev) => (prev && prev.id === r.data.id
+        ? { ...r.data, force_password_change: prev.force_password_change ?? r.data.force_password_change, force_2fa: prev.force_2fa ?? r.data.force_2fa }
+        : prev)))
+      .catch(() => {});
   };
 
   const login = async (email, password, totpCode = null, backupCode = null) => {

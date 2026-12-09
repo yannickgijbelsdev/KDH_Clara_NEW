@@ -139,6 +139,16 @@ async def register(user_data: UserCreate, request: Request, response: Response):
     return TokenResponse(token=token, user=user_response, expires_at=expires_at)
 
 
+def _user_extras(user: dict) -> dict:
+    """Fields the app needs straight after sign-in (avatar, dock buttons), same as /me."""
+    return {
+        "avatar": user.get("avatar"),
+        "preferences": user.get("preferences", {}),
+        "is_support_staff": bool(user.get("is_support_staff")),
+        "dev_mode_access": bool(user.get("dev_mode_access", user.get("is_support_staff"))),
+    }
+
+
 @auth_router.post("/login")
 async def login(credentials: TwoFactorLoginRequest, request: Request, response: Response):
     """Login with optional 2FA support.
@@ -367,7 +377,7 @@ async def login(credentials: TwoFactorLoginRequest, request: Request, response: 
     return {
         "requires_2fa": False,
         "token": token,
-        "user": user_response,
+        "user": {**user_response.dict(), **_user_extras(user)},
         "expires_at": expires_at,
         "session_expires_at": datetime.fromisoformat(session["expires_at"]).timestamp(),
         "temp_token": None,
@@ -634,7 +644,7 @@ async def redeem_exchange_token(data: ExchangeTokenRedeemRequest, request: Reque
     
     return {
         "token": token,
-        "user": user_response,
+        "user": {**user_response.dict(), **_user_extras(user)},
         "expires_at": expires_at,
     }
 

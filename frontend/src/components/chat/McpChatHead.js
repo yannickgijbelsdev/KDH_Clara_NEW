@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { AlertCircle, Check, FileText, Plug, RefreshCw, Sparkles, X } from 'lucide-react';
 import { Dialog, DialogContent } from '../ui/dialog';
 import { timeAgo } from '../../lib/inbox';
+import { useAuth } from '../../context/AuthContext';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -96,15 +97,19 @@ function AppLogo({ client, size = 48 }) {
 
 /** Shared status, polled faster while a connector is being used. */
 function useMcpStatus() {
+  const { token } = useAuth();
   const [status, setStatus] = useState(null);
   const load = useCallback(() => {
     axios.get(`${API}/mcp/status`).then(({ data }) => setStatus(data)).catch(() => {});
   }, []);
+  // Ask again as soon as a (new) sign-in token is there, so the head shows right after logging in.
+  useEffect(() => { if (token) load(); }, [token, load]);
   useEffect(() => {
-    load();
-    const t = setInterval(() => { if (document.visibilityState === 'visible') load(); }, status?.active ? 5000 : 15000);
+    // No answer yet (e.g. the first call raced the sign-in): try again quickly.
+    const ms = !status ? 2000 : status.active ? 5000 : 15000;
+    const t = setInterval(() => { if (document.visibilityState === 'visible') load(); }, ms);
     return () => clearInterval(t);
-  }, [load, status?.active]);
+  }, [load, !!status, status?.active]); // eslint-disable-line react-hooks/exhaustive-deps
   return status;
 }
 
