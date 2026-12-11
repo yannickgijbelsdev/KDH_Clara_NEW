@@ -351,6 +351,12 @@ def apply_filters(song_title: str, filters: List[Dict]) -> str:
             pattern = r'\b' + re.escape(match_text) + r'\b'
         else:
             pattern = re.escape(match_text)
+        # Abbreviations are often written with a period ("Ft.", "Feat.",
+        # "Vs."). A filter for "ft" → "&" used to leave that period behind
+        # ("Artist & . Other"). Take a period right after the match along
+        # with it, but only when it ends the word (so "Swift." is safe).
+        if match_text[-1:].isalpha():
+            pattern += r'(?:\.(?=\s|$))?'
         
         result = re.sub(pattern, replace_text, result, flags=flags)
     
