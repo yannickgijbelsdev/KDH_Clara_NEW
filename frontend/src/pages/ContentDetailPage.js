@@ -1,5 +1,6 @@
 /* eslint-disable */
 import { AnimatedImageFrame, ImageAnimationBuilder } from '../components/ImageAnimation';
+import { videoPosterFrame } from '../lib/videoPoster';
 import { useState, useEffect, useRef, useContext, useMemo, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import axios from 'axios';
@@ -641,6 +642,30 @@ const ContentDetailPage = () => {
   const uploadNewsFeatured = async (file) => {
     if (!file) return;
     setNewsFeaturedUploading(true);
+    // A video loops in place of the photo; its first frame becomes the cover
+    // photo when there's none yet (sites without video, and publishing, need one).
+    if ((file.type || '').startsWith('video/') || /\.(mp4|webm|mov)$/i.test(file.name || '')) {
+      try {
+        const body = new FormData();
+        body.append('file', file);
+        await axios.post(`${API}/content/${contentId}/featured-video`, body);
+        if (!getArticleFeaturedImage()) {
+          const poster = await videoPosterFrame(file);
+          if (poster) {
+            const fd = new FormData();
+            fd.append('file', new File([poster], `${(file.name || 'video').replace(/\.[^.]+$/, '')}-cover.jpg`, { type: 'image/jpeg' }));
+            await axios.post(`${API}/content/${contentId}/featured-image`, fd);
+          }
+        }
+        toast.success('Video added: it plays on a loop in place of the photo');
+        await fetchContent();
+      } catch (err) {
+        toast.error(err.response?.data?.detail || 'Could not upload the video');
+      } finally {
+        setNewsFeaturedUploading(false);
+      }
+      return;
+    }
     try {
       const formData = new FormData();
       formData.append('file', file);
@@ -1368,7 +1393,7 @@ const ContentDetailPage = () => {
                       ? 'Uploading…'
                       : getArticleFeaturedImage()
                         ? 'Change image'
-                        : 'Upload image'}
+                        : 'Upload image or video'}
                   </button>
                   {getArticleFeaturedImage()?.source === 'featured' && (
                     <button
@@ -1420,7 +1445,7 @@ const ContentDetailPage = () => {
                       className="rounded-2xl border-2 border-dashed border-zinc-300 bg-zinc-50 hover:bg-zinc-100 transition-colors py-9 text-zinc-500 text-sm flex flex-col items-center gap-2 disabled:opacity-50"
                       data-testid="upload-featured-image-empty"
                     >
-                      {newsFeaturedUploading ? 'Uploading…' : 'Upload your own'}
+                      {newsFeaturedUploading ? 'Uploading…' : 'Upload a photo or video'}
                     </button>
                     <button
                       type="button"
@@ -1449,7 +1474,7 @@ const ContentDetailPage = () => {
               <input
                 ref={newsFeaturedInputRef}
                 type="file"
-                accept="image/jpeg,image/png,image/gif,image/webp,image/apng,image/heic,image/heif"
+                accept="image/jpeg,image/png,image/gif,image/webp,image/apng,image/heic,image/heif,video/mp4,video/webm,video/quicktime"
                 className="hidden"
                 onChange={handleNewsFeaturedSelected}
                 data-testid="news-featured-image-input-inline"

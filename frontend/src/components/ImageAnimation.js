@@ -260,28 +260,18 @@ export function ImageAnimationBuilder({ open, onOpenChange, contentId, imageUrl,
                     className="mt-4 inline-flex items-center gap-2 h-10 px-5 rounded-full bg-[#7380b6] hover:bg-[#5f6ca3] text-white text-sm font-medium disabled:opacity-50">
                     {uploading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />} {uploading ? 'Uploading…' : 'Choose a file'}
                   </button>
-                  <input ref={fileRef} type="file" accept="image/gif,image/webp,image/apng,image/png,video/mp4,video/webm" className="hidden"
+                  <input ref={fileRef} type="file" accept="image/gif,image/webp,image/apng,image/png,video/mp4,video/webm,video/quicktime" className="hidden"
                     onChange={async (e) => {
                       const f = e.target.files?.[0];
                       e.target.value = '';
                       if (!f) return;
-                      if (f.type.startsWith('video/')) {
-                        setUploading(true);
-                        try {
-                          const body = new FormData();
-                          body.append('file', f);
-                          const { data } = await axios.post(`${API}/content/${contentId}/featured-video`, body);
-                          onVideoChanged?.(data.featured_video);
-                          toast.success('Video added: it loops in place of the photo');
-                        } catch (err) {
-                          toast.error(err.response?.data?.detail || 'Could not upload the video');
-                        } finally {
-                          setUploading(false);
-                        }
-                      } else {
-                        await onUploadImage?.(f);
-                        onOpenChange(false);
+                      setUploading(true);
+                      try {
+                        await onUploadImage?.(f);   // photos, GIFs and videos all go through the page's upload
+                      } finally {
+                        setUploading(false);
                       }
+                      if (!f.type.startsWith('video/')) onOpenChange(false);
                     }} />
                 </div>
                 {videoUrl && (
