@@ -75,7 +75,7 @@ def test_status_shows_app_and_what_was_asked(client, tokens, db):
 def test_new_connectors_read_and_draft_only(client, tokens, db):
     t = _connector(client, tokens, "admin_a", scopes=None)
     names = {x["name"] for x in _rpc(client, t, "tools/list")["tools"]}
-    assert names == {"list_sites", "get_schedule", "search_content", "get_article", "get_rundown", "create_draft"}
+    assert names == {"list_sites", "get_schedule", "search_content", "get_article", "get_rundown", "list_categories", "create_draft"}
     _, draft = _call(client, t, "create_draft", site="site-a", title="x", body="y")
     err, msg = _call(client, t, "delete_article", site="site-a", id=draft["id"])
     assert err and "isn't allowed" in msg
@@ -114,3 +114,26 @@ def test_connector_can_be_limited_to_some_sites(client, tokens, db):
     _, sites = _call(client, t, "list_sites")
     assert [x["slug"] for x in sites] == ["site-b"]
     assert _call(client, t, "search_content", site="site-a")[0]
+
+
+def test_category_by_name_on_draft_and_live_article(client, tokens, db):
+    asyncio.run(db.categories.insert_many([
+        {"id": "cat-sc", "main_site_id": SITE_A, "name": "Social Club", "slug": "social-club"},
+        {"id": "cat-n", "main_site_id": SITE_A, "name": "Nieuws", "slug": "nieuws"},
+        {"id": "cat-b", "main_site_id": "site-b", "name": "Other site", "slug": "other"},
+    ]))
+    t = _connector(client, tokens, "admin_a")
+    err, cats = _call(client, t, "list_categories", site="site-a")
+    assert not err and [c["slug"] for c in cats] == ["nieuws", "social-club"]
+    err, draft = _call(client, t, "create_draft", site="site-a", title="Tech", body="x", category="social club",
+                       image_url="https://img.example/p.jpg", image_credit="Photo: me")
+    assert not err
+    assert asyncio.run(db.content_items.find_one({"id": draft["id"]}))["category_id"] == "cat-sc"
+    _call(client, t, "publish_article", site="site-a", id=draft["id"])
+    err, out = _call(client, t, "update_article", site="site-a", id=draft["id"], category="nieuws")
+    assert not err and "category_id" in out["changed"]
+    assert asyncio.run(db.content_items.find_one({"id": draft["id"]}))["category_id"] == "cat-n"
+    err, msg = _call(client, t, "update_article", site="site-a", id=draft["id"], category="other")
+    assert err and "Social Club" in msg  # other site's category isn't usable; lists this site's
+    err, out = _call(client, t, "update_article", site="site-a", id=draft["id"], category="")
+    assert asyncio.run(db.content_items.find_one({"id": draft["id"]}))["category_id"] is None

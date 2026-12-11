@@ -30,7 +30,7 @@ log = logging.getLogger(__name__)
 
 mcp_router = APIRouter(prefix="/mcp", tags=["MCP"])
 
-SERVER_INFO = {"name": "clara", "title": "Clara", "version": "1.1.0"}  # bump when tools change, so apps fetch the list again
+SERVER_INFO = {"name": "clara", "title": "Clara", "version": "1.2.0"}  # bump when tools change, so apps fetch the list again
 PROTOCOL_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
 LOCAL_TZ = ZoneInfo("Europe/Brussels")
 EDIT_ROLES = {"admin", "news_admin", "editor"}
@@ -555,6 +555,29 @@ async def tool_get_article(user: dict, args: dict) -> Any:
     }
 
 
+async def _categories(site: dict) -> list:
+    return await db.categories.find({"main_site_id": site["id"]}, {"_id": 0, "id": 1, "name": 1, "slug": 1}).sort("name", 1).to_list(200)
+
+
+async def _category_id(site: dict, ref) -> Optional[str]:
+    """A category by name, slug or id on this site; '' clears it."""
+    ref = (ref or "").strip()
+    if not ref:
+        return None
+    cats = await _categories(site)
+    low = ref.lower()
+    for c in cats:
+        if low in ((c.get("id") or "").lower(), (c.get("slug") or "").lower(), (c.get("name") or "").lower()):
+            return c["id"]
+    names = ", ".join(c.get("name") or c.get("slug") for c in cats) or "none yet"
+    raise ToolError(f"No category '{ref}' on this site. Categories: {names}.")
+
+
+async def tool_list_categories(user: dict, args: dict) -> Any:
+    site = await _site(user, args.get("site"))
+    return [{"name": c.get("name"), "slug": c.get("slug")} for c in await _categories(site)]
+
+
 async def tool_create_draft(user: dict, args: dict) -> Any:
     site = await _site(user, args.get("site"))
     if site.get("role") not in EDIT_ROLES:
@@ -566,6 +589,7 @@ async def tool_create_draft(user: dict, args: dict) -> Any:
     image_url = (args.get("image_url") or "").strip()
     if image_url and not re.match(r"^https://[^\s]+$", image_url):
         raise ToolError("image_url must be an https:// link to the photo.")
+    category_id = await _category_id(site, args.get("category"))
     doc = {
         "id": str(uuid.uuid4()),
         "title": title[:300],
@@ -573,7 +597,7 @@ async def tool_create_draft(user: dict, args: dict) -> Any:
         "body": _paragraphs(args.get("body") or ""),
         "excerpt": (args.get("excerpt") or "").strip()[:600],
         "external_url": "",
-        "category_id": None,
+        "category_id": category_id,
         "status": "draft",
         "team_id": user.get("team_id", ""),
         "main_site_id": site["id"],
@@ -668,8 +692,10 @@ async def tool_update_article(user: dict, args: dict) -> Any:
         update["featured_image"] = fi or None
     elif args.get("image_credit") is not None and isinstance(item.get("featured_image"), dict):
         update["featured_image.photo_credit"] = args["image_credit"].strip()[:200]
+    if args.get("category") is not None:
+        update["category_id"] = await _category_id(site, args["category"])
     if not update:
-        raise ToolError("Nothing to change: pass title, body, excerpt, image_url or image_credit.")
+        raise ToolError("Nothing to change: pass title, body, excerpt, category, image_url or image_credit.")
     update.update(updated_at=datetime.now(timezone.utc).isoformat(), last_edited_by=user["id"], last_edited_via="mcp")
     await db.content_items.update_one({"id": item["id"]}, {"$set": update})
     return {"id": item["id"], "status": item.get("status"), "changed": [k.split(".")[0] for k in update
@@ -757,6 +783,13 @@ TOOLS = {
         },
         "readOnly": True,
     },
+    "list_categories": {
+        "fn": tool_list_categories,
+        "scope": "read",
+        "description": "The article categories of a site (e.g. a show or news section), to use with create_draft or update_article.",
+        "inputSchema": {"type": "object", "properties": {"site": SITE_ARG}, "required": ["site"]},
+        "readOnly": True,
+    },
     "create_draft": {
         "fn": tool_create_draft,
         "scope": "drafts",
@@ -770,6 +803,7 @@ TOOLS = {
                 "excerpt": {"type": "string", "description": "Short intro shown in lists and previews"},
                 "image_url": {"type": "string", "description": "Optional https link to the featured photo (needed to publish)"},
                 "image_credit": {"type": "string", "description": "Photo credit / source for that photo (needed to publish)"},
+                "category": {"type": "string", "description": "Category name or slug from list_categories (optional)"},
             },
             "required": ["site", "title", "body"],
         },
@@ -777,7 +811,8 @@ TOOLS = {
     },
     "update_article": {
         "fn": tool_update_article,
-        "description": "Change an existing article: title, text, intro and/or featured photo. Only pass what changes.",
+        "description": "Change an existing article: title, text, intro, category and/or featured photo. Only pass what changes. "
+                       "A live article changes on the site right away.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -785,6 +820,7 @@ TOOLS = {
                 "title": {"type": "string"}, "body": {"type": "string", "description": "Replaces the whole text"},
                 "excerpt": {"type": "string"}, "image_url": {"type": "string", "description": "https link, or empty to remove"},
                 "image_credit": {"type": "string"},
+                "category": {"type": "string", "description": "Category name or slug from list_categories; empty to remove it"},
             },
             "required": ["site", "id"],
         },
