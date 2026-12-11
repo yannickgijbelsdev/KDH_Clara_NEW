@@ -42,6 +42,8 @@ INSTRUCTIONS = (
     "Call list_sites first; other tools take a site slug from that list. "
     "For a show's rundown: get_schedule gives each show's id, get_rundown reads it, "
     "add_rundown_items / update_rundown_item / move_rundown_item / delete_rundown_item change it. "
+    "Article text may use Markdown (**bold**, *italic*, <u>underline</u>, headings, lists, links) or HTML; "
+    "format_article_text formats words in an existing article, like the editor toolbar. "
     "create_draft saves a new article as a draft. publish_article puts an article "
     "live on the site; only site admins and news admins may do that, and the "
     "article needs a featured image with a photo credit (give image_url and "
