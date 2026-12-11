@@ -923,6 +923,11 @@ const ContentLibraryPage = () => {
                           );
                         })()}
 
+                        {item.image_animation && (
+                          <span data-testid="badge-animated" className="inline-flex items-center px-2 py-0.5 rounded-full bg-violet-50 text-violet-700 border border-violet-200 text-[10px] font-medium">
+                            {item.image_animation.kind === 'countdown' ? 'Countdown' : 'Animated image'}
+                          </span>
+                        )}
                         {/* Distribution channel badges — News API and/or WordPress */}
                         {item.status === 'published' && (
                           <span

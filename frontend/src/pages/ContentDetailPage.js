@@ -1,4 +1,5 @@
 /* eslint-disable */
+import { AnimatedImageFrame, ImageAnimationBuilder } from '../components/ImageAnimation';
 import { useState, useEffect, useRef, useContext, useMemo, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import axios from 'axios';
@@ -631,9 +632,13 @@ const ContentDetailPage = () => {
   const newsFeaturedInputRef = useRef(null);
   const [stockOpen, setStockOpen] = useState(false);
   const [newsFeaturedUploading, setNewsFeaturedUploading] = useState(false);
+  const [animOpen, setAnimOpen] = useState(false);
   const handleNewsFeaturedSelected = async (e) => {
     const file = e.target.files?.[0];
     e.target.value = '';
+    await uploadNewsFeatured(file);
+  };
+  const uploadNewsFeatured = async (file) => {
     if (!file) return;
     setNewsFeaturedUploading(true);
     try {
@@ -1338,6 +1343,14 @@ const ContentDetailPage = () => {
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
+                    data-testid="animate-featured-image-btn"
+                    onClick={() => setAnimOpen(true)}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-violet-600 hover:text-violet-700 underline decoration-violet-300 hover:decoration-violet-500"
+                  >
+                    {content.image_animation ? 'Edit animation' : 'Animate'}
+                  </button>
+                  <button
+                    type="button"
                     data-testid="stock-featured-image-btn"
                     onClick={() => setStockOpen(true)}
                     className="inline-flex items-center gap-1 text-xs font-medium text-violet-600 hover:text-violet-700 underline decoration-violet-300 hover:decoration-violet-500"
@@ -1371,6 +1384,16 @@ const ContentDetailPage = () => {
               </div>
               {(() => {
                 const fi = getArticleFeaturedImage();
+                if (content.image_animation) {
+                  return (
+                    <div className="relative rounded-lg overflow-hidden border border-zinc-200" data-testid="featured-image-preview">
+                      <AnimatedImageFrame animation={content.image_animation} imageUrl={fi?.url} />
+                      <span className="absolute top-2 left-2 text-[10px] bg-[#7380b6] text-white rounded-full px-2 py-0.5">
+                        {content.image_animation.kind === 'countdown' ? 'Countdown' : 'Animated scene'}
+                      </span>
+                    </div>
+                  );
+                }
                 if (fi) {
                   return (
                     <div className="relative rounded-lg overflow-hidden bg-zinc-100 border border-zinc-200" data-testid="featured-image-preview">
@@ -1411,11 +1434,20 @@ const ContentDetailPage = () => {
                   </div>
                 );
               })()}
+              <ImageAnimationBuilder
+                open={animOpen}
+                onOpenChange={setAnimOpen}
+                contentId={contentId}
+                imageUrl={getArticleFeaturedImage()?.url}
+                animation={content.image_animation}
+                onChanged={(a) => setContent((c) => ({ ...c, image_animation: a }))}
+                onUploadImage={uploadNewsFeatured}
+              />
               {/* Shared hidden input for both Upload + Change actions. */}
               <input
                 ref={newsFeaturedInputRef}
                 type="file"
-                accept="image/jpeg,image/png,image/gif,image/webp,image/heic,image/heif"
+                accept="image/jpeg,image/png,image/gif,image/webp,image/apng,image/heic,image/heif"
                 className="hidden"
                 onChange={handleNewsFeaturedSelected}
                 data-testid="news-featured-image-input-inline"

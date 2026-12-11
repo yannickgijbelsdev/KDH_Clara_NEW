@@ -85,6 +85,7 @@ PUBLIC_ROUTES = {
     "/api/domains/routes/public",
     "/api/news/articles/{article_id}",
     "/api/news/articles/{article_id}/liveblog",
+    "/api/news/articles/{article_id}/image",
     "/api/news/{site_slug}/{category_slug}",
     "/api/public/qr/{code}/scans",
     "/api/public/qr/{code}/stats",

@@ -28,12 +28,11 @@ Custom news sites) already expects:
 The detail endpoint additionally includes `body` (HTML).
 """
 from fastapi import APIRouter, HTTPException, Query
-from motor.motor_asyncio import AsyncIOMotorClient
+from fastapi.responses import HTMLResponse
 import os
 from typing import Optional
 
-mongo_client = AsyncIOMotorClient(os.environ["MONGO_URL"])
-db = mongo_client[os.environ["DB_NAME"]]
+from database import db  # the shared connection (same MONGO_URL / DB_NAME)
 
 news_public_router = APIRouter(prefix="/api/news", tags=["news-public"])
 
@@ -588,6 +587,9 @@ def _serialize_item(item: dict, category: Optional[dict], site_slug: str, *, inc
         "url": f"/nieuws/{item.get('slug') or item['id']}",
         "missing_image_attributions": _has_missing_image_attribution(item),
         "body_images": _collect_body_images(item),
+        # Countdown / HTML scene on the photo: show embed_url in a 16:9 frame
+        # instead of image_url (image_url stays the plain photo).
+        "image_animation": _image_animation(item),
     }
     if include_body:
         # The body already contains the intro paragraph that was reused as
@@ -701,6 +703,34 @@ async def get_article_detail(article_id: str):
     if timeline_html:
         out["body"] = (out.get("body") or "") + timeline_html
     return out
+
+
+def _image_animation(item: dict):
+    import os
+    from services.image_animation import public_summary
+    base = (os.environ.get("PUBLIC_API_BASE") or os.environ.get("REACT_APP_BACKEND_URL") or "").rstrip("/")
+    return public_summary(item, base)
+
+
+@news_public_router.get("/articles/{article_id}/image", response_class=HTMLResponse)
+async def article_animated_image(article_id: str):
+    """The article's featured image with its countdown / HTML scene, as a page
+    to show in an iframe (16:9). Published articles only."""
+    from services.image_animation import csp, render
+    item = await db.content_items.find_one(
+        {"$or": [{"id": article_id}, {"slug": article_id}], **PUBLIC_BASE_QUERY},
+        {"_id": 0, "id": 1, "featured_image": 1, "image_animation": 1, "featured_image_url": 1, "image_url": 1,
+         "cover_image_url": 1, "external_featured_image": 1, "imported_image_url": 1, "body": 1},
+    )
+    if not item:
+        raise HTTPException(status_code=404, detail="Article not found")
+    page, nonce = render(item.get("image_animation"), _build_image_url(item))
+    return HTMLResponse(page, headers={
+        "Content-Security-Policy": csp(nonce),
+        "Cache-Control": "public, max-age=60",
+        "X-Content-Type-Options": "nosniff",
+        "Referrer-Policy": "no-referrer",
+    })
 
 
 @news_public_router.get("/articles/{article_id}/liveblog")

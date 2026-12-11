@@ -1,6 +1,6 @@
 """Content library routes."""
 from fastapi import APIRouter, HTTPException, Depends, status, UploadFile, File, Request
-from fastapi.responses import StreamingResponse
+from fastapi.responses import StreamingResponse, HTMLResponse
 from pydantic import BaseModel
 from typing import Optional, List, Dict
 from datetime import datetime, timezone
@@ -1229,7 +1229,7 @@ async def upload_content_featured_image(
     if not content:
         raise HTTPException(status_code=404, detail="Content item not found")
     
-    allowed_types = ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/heic', 'image/heif']
+    allowed_types = ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/apng', 'image/heic', 'image/heif']
     content_type = file.content_type or mimetypes.guess_type(file.filename)[0]
     if content_type not in allowed_types:
         raise HTTPException(status_code=400, detail=f"Invalid file type. Allowed: {', '.join(allowed_types)}")
@@ -1294,6 +1294,71 @@ async def upload_content_featured_image(
     )
     
     return {"success": True, "featured_image": image_data}
+
+
+# ============== ANIMATED FEATURED IMAGE ==============
+# A countdown over the photo or a small HTML/CSS scene. (Animated GIF / WebP /
+# APNG files are simply uploaded as the featured image.)
+
+class ImageAnimationRender(BaseModel):
+    animation: Optional[dict] = None
+    image_url: Optional[str] = None
+
+
+@content_router.post("/image-animation/render")
+async def render_image_animation(data: ImageAnimationRender, current_user: dict = Depends(get_current_user)):
+    """Preview page for the builder (not stored). Shown in a sandboxed frame."""
+    from services.image_animation import AnimationError, render, validate
+    try:
+        anim = validate(data.animation) if data.animation else None
+    except AnimationError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    url = data.image_url if data.image_url and re.match(r"^https?://", data.image_url) else None
+    page, _ = render(anim, url)
+    return {"html": page, "animation": anim}
+
+
+@content_router.put("/{content_id}/image-animation")
+async def save_image_animation(
+    content_id: str,
+    request: Request,
+    data: dict,
+    current_user: dict = Depends(require_editor_or_admin),
+):
+    from services.image_animation import AnimationError, validate
+    main_site_id = await get_main_site_id_from_header(request)
+    query = {"id": content_id}
+    if main_site_id:
+        query["main_site_id"] = main_site_id
+    elif current_user.get('team_id'):
+        query["team_id"] = current_user.get('team_id')
+    content = await db.content_items.find_one(query, {"_id": 0, "id": 1})
+    if not content:
+        raise HTTPException(status_code=404, detail="Content item not found")
+    try:
+        anim = validate(data)
+    except AnimationError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    now = datetime.now(timezone.utc).isoformat()
+    anim["updated_at"] = now
+    anim["updated_by"] = current_user["id"]
+    await db.content_items.update_one({"id": content_id}, {"$set": {"image_animation": anim, "updated_at": now}})
+    return {"image_animation": anim}
+
+
+@content_router.delete("/{content_id}/image-animation")
+async def delete_image_animation(content_id: str, request: Request, current_user: dict = Depends(require_editor_or_admin)):
+    main_site_id = await get_main_site_id_from_header(request)
+    query = {"id": content_id}
+    if main_site_id:
+        query["main_site_id"] = main_site_id
+    elif current_user.get('team_id'):
+        query["team_id"] = current_user.get('team_id')
+    res = await db.content_items.update_one(query, {"$unset": {"image_animation": ""},
+                                                    "$set": {"updated_at": datetime.now(timezone.utc).isoformat()}})
+    if not res.matched_count:
+        raise HTTPException(status_code=404, detail="Content item not found")
+    return {"image_animation": None}
 
 
 class FeaturedImageAttributionUpdate(BaseModel):
