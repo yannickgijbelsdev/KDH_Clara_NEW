@@ -30,7 +30,7 @@ log = logging.getLogger(__name__)
 
 mcp_router = APIRouter(prefix="/mcp", tags=["MCP"])
 
-SERVER_INFO = {"name": "clara", "title": "Clara", "version": "1.2.0"}  # bump when tools change, so apps fetch the list again
+SERVER_INFO = {"name": "clara", "title": "Clara", "version": "1.3.0"}  # bump when tools change, so apps fetch the list again
 PROTOCOL_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
 LOCAL_TZ = ZoneInfo("Europe/Brussels")
 EDIT_ROLES = {"admin", "news_admin", "editor"}
@@ -288,11 +288,22 @@ def _text(html: str, limit: int = 0) -> str:
 
 
 def _paragraphs(text: str) -> str:
-    if re.search(r"<\s*(p|h\d|ul|ol|div)\b", text or "", re.I):
-        return text
-    parts = [p.strip() for p in re.split(r"\n\s*\n", text or "") if p.strip()]
-    esc = lambda s: s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\n", "<br>")
-    return "".join(f"<p>{esc(p)}</p>" for p in parts)
+    """Article text from an AI app, as the editor (TinyMCE) would store it.
+
+    HTML stays HTML. Anything else is read as Markdown: **bold**, *italic*,
+    ~~strike~~, <u>underline</u>, ## headings, lists, > quotes and [links](url);
+    blank lines make paragraphs. The result is cleaned like every article body.
+    """
+    from services.html_clean import clean_html
+    text = text or ""
+    if not re.search(r"<\s*(p|h[1-6]|ul|ol|div|table|blockquote)\b", text, re.I):
+        from markdown_it import MarkdownIt
+        md = MarkdownIt("commonmark", {"html": True, "linkify": False, "breaks": True}).enable("strikethrough")
+        text = md.render(text)
+    html = clean_html(text) or ""
+    # Editor style: strong/em, and links open in a new tab like the editor's default.
+    html = re.sub(r"<a (?![^>]*target=)", '<a target="_blank" ', html)
+    return html.strip()
 
 
 class ToolError(Exception):
@@ -549,6 +560,8 @@ async def tool_get_article(user: dict, args: dict) -> Any:
         "approval_status": item.get("approval_status"),
         "excerpt": _text(item.get("excerpt") or ""),
         "body": _text(item.get("body") or "", 20000),
+        # With its formatting, to change it without losing bold, links, headings...
+        "body_html": (item.get("body") or "")[:60000],
         "link": item.get("wp_permalink") or item.get("external_url") or None,
         "created_at": item.get("created_at"),
         "updated_at": item.get("updated_at"),
@@ -702,6 +715,63 @@ async def tool_update_article(user: dict, args: dict) -> Any:
                                                                       if k not in ("updated_at", "last_edited_by", "last_edited_via")]}
 
 
+STYLE_TAGS = {"bold": "strong", "italic": "em", "underline": "u", "strike": "s", "link": "a"}
+
+
+def _wrap_phrase(html: str, phrase: str, open_tag: str, close_tag: str, every: bool) -> tuple:
+    """Wrap a phrase where it appears in the text (never inside a tag)."""
+    parts = re.split(r"(<[^>]+>)", html)
+    done = 0
+    for n, part in enumerate(parts):
+        if not part or part.startswith("<"):
+            continue
+        if phrase in part and (every or done == 0):
+            count = part.count(phrase) if every else 1
+            parts[n] = part.replace(phrase, f"{open_tag}{phrase}{close_tag}", count)
+            done += count
+            if not every:
+                break
+    return "".join(parts), done
+
+
+async def tool_format_article_text(user: dict, args: dict) -> Any:
+    site = await _site(user, args.get("site"))
+    if site.get("role") not in EDIT_ROLES:
+        raise ToolError("Your role on this site can't change articles.")
+    item = await _article(site, args.get("id"))
+    if item.get("status") == "published" and "publish" not in args.get("_scopes", []):
+        raise ToolError("This article is live. Changing live articles needs the 'Publish' permission on this connector.")
+    phrase = args.get("text") or ""
+    if not phrase.strip():
+        raise ToolError("Pass text: the exact words to format, as they appear in the article.")
+    styles = args.get("styles") or ([args["style"]] if args.get("style") else [])
+    bad = [x for x in styles if x not in STYLE_TAGS]
+    if not styles or bad:
+        raise ToolError("styles: one or more of bold, italic, underline, strike, link.")
+    open_tag = close_tag = ""
+    for st in styles:
+        tag = STYLE_TAGS[st]
+        if tag == "a":
+            url = (args.get("url") or "").strip()
+            if not re.match(r"^(https?://|mailto:)[^\s\"<>]+$", url):
+                raise ToolError("A link needs url: an https:// (or mailto:) address.")
+            open_tag += f'<a href="{url}" target="_blank" rel="noopener noreferrer">'
+        else:
+            open_tag += f"<{tag}>"
+        close_tag = f"</{tag}>" + close_tag
+    from html import escape
+    body = item.get("body") or ""
+    html, n = _wrap_phrase(body, escape(phrase, quote=False), open_tag, close_tag, bool(args.get("all")))
+    if not n:
+        raise ToolError("Those exact words aren't in the article text (or they cross other formatting). "
+                        "Check get_article's body_html, or rewrite the passage with update_article.")
+    from services.html_clean import clean_html
+    await db.content_items.update_one({"id": item["id"]}, {"$set": {
+        "body": clean_html(html), "updated_at": datetime.now(timezone.utc).isoformat(),
+        "last_edited_by": user["id"], "last_edited_via": "mcp"}})
+    return {"id": item["id"], "formatted": n, "styles": styles}
+
+
 async def tool_unpublish_article(user: dict, args: dict) -> Any:
     site = await _site(user, args.get("site"))
     if site.get("role") not in PUBLISH_ROLES:
@@ -799,7 +869,7 @@ TOOLS = {
             "properties": {
                 "site": SITE_ARG,
                 "title": {"type": "string"},
-                "body": {"type": "string", "description": "Article text. Plain text with blank lines between paragraphs, or HTML."},
+                "body": {"type": "string", "description": "Article text. Markdown works: **bold**, *italic*, <u>underline</u>, ~~strike~~, ## heading, - list, > quote, [link](https://…); blank line = new paragraph. Or HTML."},
                 "excerpt": {"type": "string", "description": "Short intro shown in lists and previews"},
                 "image_url": {"type": "string", "description": "Optional https link to the featured photo (needed to publish)"},
                 "image_credit": {"type": "string", "description": "Photo credit / source for that photo (needed to publish)"},
@@ -817,7 +887,7 @@ TOOLS = {
             "type": "object",
             "properties": {
                 "site": SITE_ARG, "id": {"type": "string"},
-                "title": {"type": "string"}, "body": {"type": "string", "description": "Replaces the whole text"},
+                "title": {"type": "string"}, "body": {"type": "string", "description": "Replaces the whole text. " + "Article text. Markdown works: **bold**, *italic*, <u>underline</u>, ~~strike~~, ## heading, - list, > quote, [link](https://…); blank line = new paragraph. Or HTML."[1:-1]},
                 "excerpt": {"type": "string"}, "image_url": {"type": "string", "description": "https link, or empty to remove"},
                 "image_credit": {"type": "string"},
                 "category": {"type": "string", "description": "Category name or slug from list_categories; empty to remove it"},
@@ -826,6 +896,24 @@ TOOLS = {
         },
         "readOnly": False,
         "scope": "edit",
+    },
+    "format_article_text": {
+        "fn": tool_format_article_text,
+        "scope": "edit",
+        "description": "Make words in an article bold, italic, underlined, struck through or a link, like the editor's toolbar. "
+                       "Give the exact words as they appear; the first match is formatted unless all is true.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "site": SITE_ARG, "id": {"type": "string"},
+                "text": {"type": "string", "description": "The exact words to format"},
+                "styles": {"type": "array", "items": {"type": "string", "enum": ["bold", "italic", "underline", "strike", "link"]}},
+                "url": {"type": "string", "description": "For a link: the https:// address"},
+                "all": {"type": "boolean", "description": "Every match instead of the first"},
+            },
+            "required": ["site", "id", "text", "styles"],
+        },
+        "readOnly": False,
     },
     "unpublish_article": {
         "fn": tool_unpublish_article,

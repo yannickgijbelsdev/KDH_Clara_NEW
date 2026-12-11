@@ -137,3 +137,25 @@ def test_category_by_name_on_draft_and_live_article(client, tokens, db):
     assert err and "Social Club" in msg  # other site's category isn't usable; lists this site's
     err, out = _call(client, t, "update_article", site="site-a", id=draft["id"], category="")
     assert asyncio.run(db.content_items.find_one({"id": draft["id"]}))["category_id"] is None
+
+
+def test_markdown_and_formatting_like_the_editor(client, tokens, db):
+    t = _connector(client, tokens, "admin_a")
+    body = "## Wat is er aan de hand?\n\nCloudflare stopt met **1.1.1.1** in *België*.\n\n- een\n- twee\n\nMeer op [grk.fm](https://grk.fm) <u>vandaag</u>.\n\n<script>alert(1)</script>"
+    err, d = _call(client, t, "create_draft", site="site-a", title="Opmaak", body=body)
+    assert not err
+    html = asyncio.run(db.content_items.find_one({"id": d["id"]}))["body"]
+    for frag in ("<h2>", "<strong>1.1.1.1</strong>", "<em>België</em>", "<li>een</li>", "<u>vandaag</u>", 'href="https://grk.fm"'):
+        assert frag in html, (frag, html)
+    assert "<script" not in html
+
+    err, out = _call(client, t, "format_article_text", site="site-a", id=d["id"], text="Cloudflare", styles=["bold", "underline"])
+    assert not err and out["formatted"] == 1
+    err, out = _call(client, t, "format_article_text", site="site-a", id=d["id"], text="Cloudflare stopt", styles=["link"], url="https://example.org")
+    assert err  # crosses the formatting just added
+    err, out = _call(client, t, "format_article_text", site="site-a", id=d["id"], text="vandaag", styles=["link"], url="javascript:alert(1)")
+    assert err
+    html = asyncio.run(db.content_items.find_one({"id": d["id"]}))["body"]
+    assert "<strong><u>Cloudflare</u></strong>" in html
+    err, art = _call(client, t, "get_article", site="site-a", id=d["id"])
+    assert "<strong><u>Cloudflare</u></strong>" in art["body_html"]
