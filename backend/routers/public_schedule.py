@@ -415,6 +415,48 @@ def _station_match(show_rds_station: str, station: str) -> bool:
     return show_rds_station in (station, "both", "all")
 
 
+async def _title_info_for_show(show: dict, show_titles: dict, series_cache: dict) -> dict:
+    """Find the show-title template (station, description, image) of a show.
+
+    Shows are linked to their template by name only. When someone renames a
+    single episode (e.g. from the rundown: "De Aftrap" → "De Aftrap: KRC
+    Genk - OH Leuven"), the exact-name lookup fails, the show falls back to
+    rds_station "none" and disappears from the public schedule (grk.fm).
+    So, in order:
+      1. exact name match;
+      2. case/whitespace-insensitive name match;
+      3. the template of another show in the same recurring series
+         (parent show or sibling occurrences), which still carries the
+         original name.
+    """
+    name = show.get("title", "") or ""
+    info = show_titles.get(name)
+    if info:
+        return info
+
+    norm = name.strip().lower()
+    if norm:
+        for tname, tinfo in show_titles.items():
+            if (tname or "").strip().lower() == norm:
+                return tinfo
+
+    parent_id = show.get("parent_show_id") or show.get("id")
+    if not parent_id:
+        return {}
+    if parent_id in series_cache:
+        return series_cache[parent_id]
+
+    found: dict = {}
+    query = {"$or": [{"id": parent_id}, {"parent_show_id": parent_id}]}
+    async for other in db.shows.find(query, {"_id": 0, "title": 1}).limit(500):
+        other_title = other.get("title") or ""
+        if other_title and other_title != name and other_title in show_titles:
+            found = show_titles[other_title]
+            break
+    series_cache[parent_id] = found
+    return found
+
+
 async def get_shows_in_range(
     main_site_id: str,
     station: str,
@@ -442,8 +484,9 @@ async def get_shows_in_range(
         show_titles[title.get("name")] = title
 
     out = []
+    series_cache: dict = {}
     for show in shows:
-        title_info = show_titles.get(show.get("title", ""), {})
+        title_info = await _title_info_for_show(show, show_titles, series_cache)
         rds_station = title_info.get("rds_station", "none")
         if not _station_match(rds_station, station):
             continue
