@@ -30,7 +30,7 @@ log = logging.getLogger(__name__)
 
 mcp_router = APIRouter(prefix="/mcp", tags=["MCP"])
 
-SERVER_INFO = {"name": "clara", "title": "Clara", "version": "1.0.0"}
+SERVER_INFO = {"name": "clara", "title": "Clara", "version": "1.1.0"}  # bump when tools change, so apps fetch the list again
 PROTOCOL_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
 LOCAL_TZ = ZoneInfo("Europe/Brussels")
 EDIT_ROLES = {"admin", "news_admin", "editor"}
