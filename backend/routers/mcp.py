@@ -416,7 +416,10 @@ async def tool_create_draft(user: dict, args: dict) -> Any:
         "updated_at": now,
     }
     if image_url:
-        doc["featured_image"] = {"url": image_url, "photo_credit": (args.get("image_credit") or "").strip()[:200]}
+        doc["featured_image"] = {
+            "url": image_url, "s3_url": image_url, "file_name": image_url.rsplit("/", 1)[-1][:200],
+            "photo_credit": (args.get("image_credit") or "").strip()[:200],
+        }
     await db.content_items.insert_one(dict(doc))
     base = os.environ.get("PUBLIC_APP_URL") or os.environ.get("REACT_APP_BACKEND_URL") or ""
     return {
@@ -493,7 +496,8 @@ async def tool_update_article(user: dict, args: dict) -> Any:
             raise ToolError("image_url must be an https:// link to the photo.")
         fi = dict(item.get("featured_image") or {}) if url else {}
         if url:
-            fi.update(url=url, photo_credit=(args.get("image_credit") or fi.get("photo_credit") or "").strip()[:200])
+            fi.pop("file_storage_key", None)
+            fi.update(url=url, s3_url=url, file_name=url.rsplit("/", 1)[-1][:200], photo_credit=(args.get("image_credit") or fi.get("photo_credit") or "").strip()[:200])
         update["featured_image"] = fi or None
     elif args.get("image_credit") is not None and isinstance(item.get("featured_image"), dict):
         update["featured_image.photo_credit"] = args["image_credit"].strip()[:200]

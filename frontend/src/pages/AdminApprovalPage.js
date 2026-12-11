@@ -55,7 +55,8 @@ const approvalStatusConfig = {
 const getFeaturedImageUrl = (featuredImage) => {
   if (!featuredImage) return null;
   if (featuredImage.s3_url) return featuredImage.s3_url;
-  return `${API}/uploads/featured_images/${featuredImage.file_storage_key}`;
+  if (featuredImage.url) return featuredImage.url;
+  return featuredImage.file_storage_key ? `${API}/uploads/featured_images/${featuredImage.file_storage_key}` : null;
 };
 
 const AdminApprovalPage = () => {

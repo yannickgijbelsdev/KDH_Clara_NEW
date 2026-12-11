@@ -98,13 +98,18 @@ class ContentPublishStatusWithImage(ContentPublishStatus):
 
 
 class ContentFeaturedImage(BaseModel):
-    """Featured image attached directly to content item (not site-specific)."""
+    """Featured image attached directly to content item (not site-specific).
+
+    Uploaded images carry a storage key; images linked through the MCP
+    connector only have a web address (url / s3_url). Both must load.
+    """
     model_config = ConfigDict(extra="ignore")
-    file_storage_key: str
+    file_storage_key: Optional[str] = None
     s3_url: Optional[str] = None
-    file_name: str
-    mime_type: str
-    size: int
+    url: Optional[str] = None
+    file_name: Optional[str] = None
+    mime_type: Optional[str] = None
+    size: Optional[int] = None
     # Copyright / attribution metadata. Travels with the image so WordPress
     # publish (as media caption / alt) and News API publish (in the article
     # payload) can credit the rights holder consistently.
