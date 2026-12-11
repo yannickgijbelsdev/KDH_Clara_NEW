@@ -73,6 +73,9 @@ export function InboxProvider({ children }) {
           setUnread(msg.unread || 0);
           if (msg.status) setStatusState(msg.status);
           if (msg.away?.count) setAway(msg.away);
+        } else if (msg.type === 'mcp') {
+          // An AI app is using the Clara connector right now (see McpChatHead).
+          window.dispatchEvent(new CustomEvent('clara-mcp-activity', { detail: msg.items || [] }));
         } else if (msg.type === 'notification' && msg.item) {
           setUnread((n) => n + (msg.item.read ? 0 : 1));
           listeners.current.forEach((fn) => fn(msg.item));

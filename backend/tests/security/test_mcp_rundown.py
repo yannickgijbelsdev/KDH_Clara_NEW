@@ -82,3 +82,14 @@ def test_drag_reorder_on_the_show_page_works_for_site_shows(client, tokens, db):
     # Someone from another site can't reorder it.
     r = client.put("/api/shows/show-1/rundown/reorder", json={"item_ids": ids}, headers=auth(tokens["admin_a"], "site-b"))
     assert r.status_code in (403, 404)
+
+
+def test_inbox_socket_pushes_mcp_activity_right_away(client, tokens, db):
+    t = _connector(client, tokens, "admin_a", scopes=("read",))
+    with client.websocket_connect(f"/api/ws/inbox?token={tokens['admin_a']}") as ws:
+        assert ws.receive_json()["type"] == "hello"
+        _call(client, t, "list_sites")
+        ws.send_text('{"type":"ping"}')
+        seen = [ws.receive_json() for _ in range(2)]
+    mcp = [m for m in seen if m["type"] == "mcp"]
+    assert mcp and mcp[0]["items"][0]["tool"] == "list_sites"

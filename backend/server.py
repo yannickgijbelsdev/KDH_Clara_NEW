@@ -1103,6 +1103,7 @@ async def inbox_websocket(websocket: WebSocket):
         bundle = await inbox_svc.away_bundle(uid)
         await heartbeat()
         cursor = datetime.now(timezone.utc).isoformat()
+        mcp_cursor = cursor
         unread = await db.notifications.count_documents({"user_id": uid, "read": False})
         status = await inbox_svc.get_status(uid)
         # Back online with a pile waiting: show it. Away or do-not-disturb keeps it for later.
@@ -1122,6 +1123,14 @@ async def inbox_websocket(websocket: WebSocket):
             for n in fresh:
                 cursor = max(cursor, n["created_at"])
                 await websocket.send_json({"type": "notification", "item": inbox_svc.public(n)})
+            # An AI app just used this person's Clara connector: let the MCP head
+            # animate right away instead of on its next status poll.
+            mcp_new = await db.mcp_activity.find(
+                {"user_id": uid, "at": {"$gt": mcp_cursor}}, {"_id": 0, "id": 1, "at": 1, "tool": 1, "client": 1, "summary": 1, "ok": 1}
+            ).sort("at", 1).to_list(20)
+            if mcp_new:
+                mcp_cursor = mcp_new[-1]["at"]
+                await websocket.send_json({"type": "mcp", "items": mcp_new})
             beats += 1
             if beats % 5 == 0:
                 await heartbeat()

@@ -44,6 +44,11 @@ function LogDialog({ open, onOpenChange }) {
     axios.get(`${API}/mcp/activity`, { params: { limit: 500 } }).then(({ data }) => setItems(data.items || [])).catch(() => setItems([]));
   }, []);
   useEffect(() => { if (open) load(); }, [open, load]);
+  useEffect(() => {
+    if (!open) return undefined;
+    window.addEventListener('clara-mcp-activity', load);
+    return () => window.removeEventListener('clara-mcp-activity', load);
+  }, [open, load]);
   const shown = (items || []).filter((e) => !q || `${e.summary} ${e.client} ${e.tool} ${e.error || ''}`.toLowerCase().includes(q.toLowerCase()));
 
   return (
@@ -104,6 +109,12 @@ function useMcpStatus() {
   }, []);
   // Ask again as soon as a (new) sign-in token is there, so the head shows right after logging in.
   useEffect(() => { if (token) load(); }, [token, load]);
+  // Pushed over the live notifications socket the moment a tool is called.
+  useEffect(() => {
+    const on = () => load();
+    window.addEventListener('clara-mcp-activity', on);
+    return () => window.removeEventListener('clara-mcp-activity', on);
+  }, [load]);
   useEffect(() => {
     // No answer yet (e.g. the first call raced the sign-in): try again quickly.
     const ms = !status ? 2000 : status.active ? 5000 : 15000;
