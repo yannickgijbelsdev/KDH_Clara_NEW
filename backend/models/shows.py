@@ -175,6 +175,8 @@ class RundownItemCreate(BaseModel):
     title: str
     notes: Optional[str] = ""
     duration: Optional[str] = ""
+    # Where to put it (0 = top). Missing: at the end.
+    position: Optional[int] = None
 
 
 class RundownItemUpdate(BaseModel):

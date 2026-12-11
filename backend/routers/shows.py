@@ -1632,12 +1632,17 @@ async def create_rundown_item(
     if role not in ("admin", "editor") and not is_member:
         raise HTTPException(status_code=403, detail="Not authorized to edit this rundown")
     
-    last_item = await db.rundown_items.find_one(
-        {"show_id": show_id},
-        sort=[("order", -1)]
-    )
-    next_order = (last_item['order'] + 1) if last_item else 0
-    
+    existing = await db.rundown_items.find({"show_id": show_id}, {"_id": 0, "id": 1, "order": 1}).sort("order", 1).to_list(1000)
+    if item_data.position is None or item_data.position >= len(existing):
+        next_order = (existing[-1]["order"] + 1) if existing else 0
+    else:
+        # Insert above / below a block: renumber so the new one slots in.
+        next_order = max(0, item_data.position)
+        for n, it in enumerate(existing):
+            want = n if n < next_order else n + 1
+            if it.get("order") != want:
+                await db.rundown_items.update_one({"id": it["id"]}, {"$set": {"order": want}})
+
     item_id = str(uuid.uuid4())
     now = datetime.now(timezone.utc).isoformat()
     
@@ -1660,15 +1665,85 @@ async def create_rundown_item(
     
     await db.rundown_items.insert_one(item_doc)
     item_doc.pop('_id', None)
-    
+
     # Broadcast WebSocket event
-    await ws_manager.broadcast(f"show_{show_id}", {
-        "type": "item_created",
-        "item": item_doc,
-        "user": attribution
-    })
-    
+    if item_data.position is None:
+        await ws_manager.broadcast(f"show_{show_id}", {
+            "type": "item_created",
+            "item": item_doc,
+            "user": attribution
+        })
+    else:
+        items = await db.rundown_items.find({"show_id": show_id}, {"_id": 0}).sort("order", 1).to_list(1000)
+        await ws_manager.broadcast(f"show_{show_id}", {
+            "type": "items_reordered", "item_ids": [i["id"] for i in items], "items": items, "user": attribution,
+        })
+
     return item_doc
+
+
+# ============== PLAYLIST IMPORT ==============
+
+@shows_router.post("/{show_id}/rundown/import")
+async def import_playlist(
+    show_id: str,
+    request: Request,
+    file: UploadFile = File(...),
+    source: str = Query("powerstudio"),
+    mode: str = Query("append", pattern="^(append|replace)$"),
+    preview: bool = Query(False),
+    current_user: dict = Depends(get_current_user),
+):
+    """Read a playout playlist (PDF) and turn it into rundown blocks.
+    preview=true only returns the blocks; otherwise they are added at the end
+    (append) or replace the whole rundown (replace)."""
+    from services.playlist_import import PlaylistError, parse
+
+    main_site_id = await get_main_site_id_from_header(request)
+    if main_site_id:
+        show = await db.shows.find_one({"id": show_id, "main_site_id": main_site_id})
+    else:
+        show = await db.shows.find_one({"id": show_id, "team_id": current_user.get('team_id')})
+    if not show:
+        raise HTTPException(status_code=404, detail="Show not found")
+    role = current_user.get("role", "viewer")
+    is_member = current_user["id"] in (show.get("members") or []) or current_user["id"] in (show.get("presenter_ids") or [])
+    if role not in ("admin", "editor") and not is_member:
+        from services.auth import _role_allows
+        if not await _role_allows(request, current_user, ("admin", "news_admin", "editor")):
+            raise HTTPException(status_code=403, detail="Not authorized to edit this rundown")
+
+    data = await file.read(10 * 1024 * 1024 + 1)
+    if len(data) > 10 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="That file is too big for a playlist (max 10 MB).")
+    try:
+        result = parse(source, data)
+    except PlaylistError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    if preview:
+        return result
+
+    full_user = await db.users.find_one({"id": current_user["id"]}, {"_id": 0}) or current_user
+    attribution = await _get_user_attribution(full_user)
+    if mode == "replace":
+        await db.rundown_items.delete_many({"show_id": show_id})
+        start = 0
+    else:
+        last = await db.rundown_items.find_one({"show_id": show_id}, sort=[("order", -1)])
+        start = (last["order"] + 1) if last else 0
+    now = datetime.now(timezone.utc).isoformat()
+    docs = [{
+        "id": str(uuid.uuid4()), "show_id": show_id, "type": it["type"], "title": it["title"],
+        "notes": it["notes"], "duration": it["duration"], "order": start + n, "created_at": now,
+        "created_by": attribution, "last_edited_by": attribution, "created_via": f"import:{source}",
+    } for n, it in enumerate(result["items"])]
+    if docs:
+        await db.rundown_items.insert_many([dict(d) for d in docs])
+    items = await db.rundown_items.find({"show_id": show_id}, {"_id": 0}).sort("order", 1).to_list(1000)
+    await ws_manager.broadcast(f"show_{show_id}", {
+        "type": "items_reordered", "item_ids": [i["id"] for i in items], "items": items, "user": attribution,
+    })
+    return {**result, "imported": len(docs), "rundown": items}
 
 
 @shows_router.put("/{show_id}/rundown/reorder", response_model=List[RundownItemResponse])

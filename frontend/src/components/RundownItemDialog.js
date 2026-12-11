@@ -43,7 +43,7 @@ const calculateSpeakingDuration = (text) => {
 
 const ITEM_STEPS = ['Item Info', 'Details'];
 
-const RundownItemDialog = ({ open, onOpenChange, showId, editingItem, onSaved, sendWsMessage }) => {
+const RundownItemDialog = ({ open, onOpenChange, showId, editingItem, onSaved, sendWsMessage, insertAt = null }) => {
   const [loading, setLoading] = useState(false);
   const [wizardStep, setWizardStep] = useState(0);
   const [formData, setFormData] = useState({
@@ -119,7 +119,8 @@ const RundownItemDialog = ({ open, onOpenChange, showId, editingItem, onSaved, s
       if (editingItem) {
         response = await axios.put(`${API}/shows/${showId}/rundown/${editingItem.id}`, formData);
       } else {
-        response = await axios.post(`${API}/shows/${showId}/rundown`, formData);
+        // insertAt: place it above / below the block the + was pressed on.
+        response = await axios.post(`${API}/shows/${showId}/rundown`, insertAt == null ? formData : { ...formData, position: insertAt });
       }
       if (editingItem && sendWsMessage) {
         sendWsMessage({ type: 'editing_end', item_id: editingItem.id });

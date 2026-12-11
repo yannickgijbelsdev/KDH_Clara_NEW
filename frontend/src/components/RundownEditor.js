@@ -15,7 +15,8 @@ import {
   sortableKeyboardCoordinates,
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
-import { Music, Mic, FileText, Radio, Users, User, UserPlus } from 'lucide-react';
+import { Music, Mic, FileText, Radio, Users, User, UserPlus, Plus, ArrowUp, ArrowDown, Upload } from 'lucide-react';
+import ImportPlaylistDialog from './ImportPlaylistDialog';
 import { Button } from './ui/button';
 import { Switch } from './ui/switch';
 import { Label } from './ui/label';
@@ -105,6 +106,9 @@ const RundownEditor = ({ showId, canEdit = true, showStartTime = null, presenter
   const [loading, setLoading] = useState(true);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingItem, setEditingItem] = useState(null);
+  const [insertAt, setInsertAt] = useState(null);   // add above / below a block
+  const [plusFor, setPlusFor] = useState(null);     // block whose + menu is open
+  const [importOpen, setImportOpen] = useState(false);
   
   // Live sync mode state
   const [liveMode, setLiveMode] = useState(false);
@@ -292,10 +296,27 @@ const RundownEditor = ({ showId, canEdit = true, showStartTime = null, presenter
 
   const handleAddItem = () => {
     setEditingItem(null);
+    setInsertAt(null);
     setDialogOpen(true);
   };
 
+  const addAt = (position) => {
+    setPlusFor(null);
+    setEditingItem(null);
+    setInsertAt(position);
+    setDialogOpen(true);
+  };
+
+  // Close the + menu on any click elsewhere.
+  useEffect(() => {
+    if (!plusFor) return undefined;
+    const close = () => setPlusFor(null);
+    window.addEventListener('pointerdown', close);
+    return () => window.removeEventListener('pointerdown', close);
+  }, [plusFor]);
+
   const handleEditItem = (item) => {
+    setInsertAt(null);
     setEditingItem(item);
     setDialogOpen(true);
   };
@@ -313,11 +334,17 @@ const RundownEditor = ({ showId, canEdit = true, showStartTime = null, presenter
   const handleItemSaved = (savedItem) => {
     if (editingItem) {
       setItems(items.map((item) => (item.id === savedItem.id ? savedItem : item)));
+    } else if (insertAt != null) {
+      setItems((prev) => {
+        const rest = prev.filter((i) => i.id !== savedItem.id);
+        return [...rest.slice(0, insertAt), savedItem, ...rest.slice(insertAt)];
+      });
     } else {
-      setItems([...items, savedItem]);
+      setItems((prev) => (prev.some((i) => i.id === savedItem.id) ? prev : [...prev, savedItem]));
     }
     setDialogOpen(false);
     setEditingItem(null);
+    setInsertAt(null);
   };
 
   const calculateTotalDuration = () => {
@@ -370,6 +397,16 @@ const RundownEditor = ({ showId, canEdit = true, showStartTime = null, presenter
                   className="ml-1 bg-[#7380b6] hover:bg-[#5f6ca3] !text-white [&_svg]:!text-white rounded-full px-4 gap-1.5 text-sm shadow-lg shadow-[#7380b6]/20"
                 >
                   Add Item
+                </Button>
+              )}
+              {canEdit && (
+                <Button
+                  data-testid="import-playlist-btn"
+                  onClick={() => setImportOpen(true)}
+                  variant="outline"
+                  className="rounded-full px-4 gap-1.5 text-sm bg-white border-zinc-200 text-zinc-700 hover:bg-zinc-100"
+                >
+                  <Upload className="w-4 h-4" /> Import playlist
                 </Button>
               )}
             </div>
@@ -474,13 +511,22 @@ const RundownEditor = ({ showId, canEdit = true, showStartTime = null, presenter
           <h3 className="text-zinc-900 font-medium mb-1">No items yet</h3>
           <p className="text-zinc-500 text-sm mb-4">{canEdit ? 'Start building your rundown' : 'No rundown items'}</p>
           {canEdit && (
-            <Button
-              onClick={handleAddItem}
-              variant="outline"
-              className="bg-transparent border-zinc-300 text-zinc-600 hover:bg-zinc-200 hover:text-zinc-900"
-            >
-              Add First Item
-            </Button>
+            <div className="flex items-center justify-center gap-2">
+              <Button
+                onClick={handleAddItem}
+                variant="outline"
+                className="bg-transparent border-zinc-300 text-zinc-600 hover:bg-zinc-200 hover:text-zinc-900"
+              >
+                Add First Item
+              </Button>
+              <Button
+                onClick={() => setImportOpen(true)}
+                variant="outline"
+                className="bg-transparent border-zinc-300 text-zinc-600 hover:bg-zinc-200 hover:text-zinc-900 gap-1.5"
+              >
+                <Upload className="w-4 h-4" /> Import playlist
+              </Button>
+            </div>
           )}
         </div>
       ) : (
@@ -495,7 +541,35 @@ const RundownEditor = ({ showId, canEdit = true, showStartTime = null, presenter
                 <div
                   key={item.id}
                   ref={index === activeItemIndex ? activeItemRef : null}
+                  className="relative group/row"
+                  data-testid={`rundown-row-${index}`}
                 >
+                  {canEdit && (
+                    <div className="absolute -left-4 top-1/2 -translate-y-1/2 z-20" onPointerDown={(e) => e.stopPropagation()}>
+                      <button
+                        type="button"
+                        aria-label="Add a block above or below"
+                        title="Add a block above or below"
+                        data-testid={`rundown-plus-${index}`}
+                        onClick={() => setPlusFor(plusFor === item.id ? null : item.id)}
+                        className={`w-7 h-7 rounded-full bg-[#7380b6] text-white shadow-lg shadow-[#7380b6]/30 flex items-center justify-center clara-trans hover:scale-110 ${plusFor === item.id ? 'opacity-100' : 'opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100'}`}
+                      >
+                        <Plus className={`w-4 h-4 transition-transform ${plusFor === item.id ? 'rotate-45' : ''}`} />
+                      </button>
+                      {plusFor === item.id && (
+                        <div className="absolute left-9 top-1/2 -translate-y-1/2 w-40 rounded-2xl bg-white border border-zinc-200 clara-soft p-1 animate-in fade-in zoom-in-95" data-testid={`rundown-plus-menu-${index}`}>
+                          <button type="button" onClick={() => addAt(index)} data-testid={`rundown-add-above-${index}`}
+                            className="w-full flex items-center gap-2 px-3 h-9 rounded-xl text-sm text-zinc-700 hover:bg-zinc-100">
+                            <ArrowUp className="w-4 h-4 text-zinc-500" /> Add above
+                          </button>
+                          <button type="button" onClick={() => addAt(index + 1)} data-testid={`rundown-add-below-${index}`}
+                            className="w-full flex items-center gap-2 px-3 h-9 rounded-xl text-sm text-zinc-700 hover:bg-zinc-100">
+                            <ArrowDown className="w-4 h-4 text-zinc-500" /> Add below
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
                   <SortableRundownItem
                     item={item}
                     index={index}
@@ -521,6 +595,16 @@ const RundownEditor = ({ showId, canEdit = true, showStartTime = null, presenter
           editingItem={editingItem}
           onSaved={handleItemSaved}
           sendWsMessage={sendMessage}
+          insertAt={insertAt}
+        />
+      )}
+      {canEdit && (
+        <ImportPlaylistDialog
+          open={importOpen}
+          onOpenChange={setImportOpen}
+          showId={showId}
+          hasItems={items.length > 0}
+          onImported={(rundown) => setItems(rundown)}
         />
       )}
 

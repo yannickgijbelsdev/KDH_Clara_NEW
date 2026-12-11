@@ -995,13 +995,19 @@ async def show_rundown_websocket(
         await websocket.close(code=4001, reason="Invalid token")
         return
     
-    show = await db.shows.find_one(
-        {"id": show_id, "team_id": user.get('team_id')}
-    )
-    if not show:
+    # Shows of a main site belong to that site, not to the user's own team:
+    # the old team-only lookup refused every site show, so nothing went live.
+    show = await db.shows.find_one({"id": show_id}, {"_id": 0, "id": 1, "team_id": 1, "main_site_id": 1})
+    allowed = False
+    if show:
+        from services.site_scope import is_network_admin, site_roles
+        if show.get("main_site_id"):
+            allowed = is_network_admin(user) or show["main_site_id"] in await site_roles(user["id"])
+        allowed = allowed or (show.get("team_id") and show.get("team_id") == user.get("team_id"))
+    if not allowed:
         await websocket.close(code=4004, reason="Show not found")
         return
-    
+
     room_id = f"show_{show_id}"
     
     avatar = user.get('avatar') or {}
@@ -1012,10 +1018,31 @@ async def show_rundown_websocket(
     }
     
     await ws_manager.connect(websocket, room_id, user_info)
-    
+
+    # Changes made elsewhere (another server worker, the MCP connector, an
+    # import) don't always reach this worker's in-memory broadcast, so the
+    # socket also checks the stored rundown every couple of seconds and sends
+    # the whole list when it changed.
+    async def rundown_now():
+        return await db.rundown_items.find({"show_id": show_id}, {"_id": 0}).sort("order", 1).to_list(1000)
+
+    def fingerprint(items):
+        return hash(json.dumps([[i.get("id"), i.get("order"), i.get("type"), i.get("title"), i.get("duration"),
+                                 i.get("notes")] for i in items], default=str))
+
+    last_seen = fingerprint(await rundown_now())
     try:
         while True:
-            data = await websocket.receive_text()
+            try:
+                data = await asyncio.wait_for(websocket.receive_text(), timeout=2)
+            except asyncio.TimeoutError:
+                items = await rundown_now()
+                fp = fingerprint(items)
+                if fp != last_seen:
+                    last_seen = fp
+                    await websocket.send_json({"type": "items_reordered", "items": items,
+                                               "item_ids": [i["id"] for i in items], "source": "sync"})
+                continue
             try:
                 message = json.loads(data)
                 msg_type = message.get("type")
