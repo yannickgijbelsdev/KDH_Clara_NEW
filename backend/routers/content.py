@@ -1303,6 +1303,7 @@ async def upload_content_featured_image(
 class ImageAnimationRender(BaseModel):
     animation: Optional[dict] = None
     image_url: Optional[str] = None
+    video_url: Optional[str] = None
 
 
 @content_router.post("/image-animation/render")
@@ -1314,7 +1315,8 @@ async def render_image_animation(data: ImageAnimationRender, current_user: dict 
     except AnimationError as e:
         raise HTTPException(status_code=400, detail=str(e))
     url = data.image_url if data.image_url and re.match(r"^https?://", data.image_url) else None
-    page, _ = render(anim, url)
+    vid = data.video_url if data.video_url and re.match(r"^https://", data.video_url) else None
+    page, _ = render(anim, url, video_url=vid)
     return {"html": page, "animation": anim}
 
 
@@ -1344,6 +1346,75 @@ async def save_image_animation(
     anim["updated_by"] = current_user["id"]
     await db.content_items.update_one({"id": content_id}, {"$set": {"image_animation": anim, "updated_at": now}})
     return {"image_animation": anim}
+
+
+VIDEO_TYPES = {"video/mp4": ".mp4", "video/webm": ".webm", "video/quicktime": ".mov"}
+MAX_FEATURED_VIDEO = 60 * 1024 * 1024
+
+
+@content_router.post("/{content_id}/featured-video")
+async def upload_featured_video(
+    content_id: str,
+    request: Request,
+    file: UploadFile = File(...),
+    current_user: dict = Depends(require_editor_or_admin),
+):
+    """A looping, silent video (MP4 / WebM) shown in place of the featured photo.
+    The photo stays: it is the poster and what sites without video show."""
+    main_site_id = await get_main_site_id_from_header(request)
+    query = {"id": content_id}
+    if main_site_id:
+        query["main_site_id"] = main_site_id
+    elif current_user.get('team_id'):
+        query["team_id"] = current_user.get('team_id')
+    content = await db.content_items.find_one(query, {"_id": 0, "id": 1, "featured_video": 1, "main_site_id": 1, "team_id": 1})
+    if not content:
+        raise HTTPException(status_code=404, detail="Content item not found")
+    ctype = file.content_type or mimetypes.guess_type(file.filename or "")[0]
+    if ctype not in VIDEO_TYPES:
+        raise HTTPException(status_code=400, detail="Upload an MP4 or WebM video.")
+    data = await file.read(MAX_FEATURED_VIDEO + 1)
+    if len(data) > MAX_FEATURED_VIDEO:
+        raise HTTPException(status_code=413, detail="Keep the video under 60 MB (a short loop is best).")
+    head = data[:16]
+    if not (head[4:8] == b"ftyp" or head[:4] == b"\x1a\x45\xdf\xa3"):
+        raise HTTPException(status_code=400, detail="That file isn't a playable MP4 or WebM video.")
+    if not is_s3_configured():
+        raise HTTPException(status_code=503, detail="Object storage is not configured")
+    scope = main_site_id or content.get("main_site_id") or current_user.get('team_id') or content.get('team_id') or 'shared'
+    key = f"content/{scope}/{content_id}_video_{uuid.uuid4().hex[:8]}{VIDEO_TYPES[ctype]}"
+    result = await upload_file_to_s3(data, key, ctype, main_site_id=main_site_id)
+    old = content.get("featured_video") or {}
+    if old.get("file_storage_key"):
+        try:
+            await delete_file_from_s3(old["file_storage_key"])
+        except Exception:
+            pass
+    video = {"url": result["url"], "file_storage_key": key, "file_name": file.filename, "mime_type": ctype, "size": len(data)}
+    await db.content_items.update_one({"id": content_id}, {"$set": {"featured_video": video,
+                                                                    "updated_at": datetime.now(timezone.utc).isoformat()}})
+    return {"featured_video": video}
+
+
+@content_router.delete("/{content_id}/featured-video")
+async def delete_featured_video(content_id: str, request: Request, current_user: dict = Depends(require_editor_or_admin)):
+    main_site_id = await get_main_site_id_from_header(request)
+    query = {"id": content_id}
+    if main_site_id:
+        query["main_site_id"] = main_site_id
+    elif current_user.get('team_id'):
+        query["team_id"] = current_user.get('team_id')
+    content = await db.content_items.find_one(query, {"_id": 0, "id": 1, "featured_video": 1})
+    if not content:
+        raise HTTPException(status_code=404, detail="Content item not found")
+    key = (content.get("featured_video") or {}).get("file_storage_key")
+    if key:
+        try:
+            await delete_file_from_s3(key)
+        except Exception:
+            pass
+    await db.content_items.update_one({"id": content_id}, {"$unset": {"featured_video": ""}})
+    return {"featured_video": None}
 
 
 @content_router.delete("/{content_id}/image-animation")

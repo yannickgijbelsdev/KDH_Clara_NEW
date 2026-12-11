@@ -11,13 +11,13 @@ const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
    (one renderer for Clara and for websites); here they're shown in a sandboxed
    frame that can run only Clara's countdown script, nothing of the page. */
 
-export function AnimatedImageFrame({ animation, imageUrl, className = '', testid }) {
+export function AnimatedImageFrame({ animation, imageUrl, videoUrl, className = '', testid }) {
   const [html, setHtml] = useState('');
-  const key = useMemo(() => JSON.stringify([animation, imageUrl]), [animation, imageUrl]);
+  const key = useMemo(() => JSON.stringify([animation, imageUrl, videoUrl]), [animation, imageUrl, videoUrl]);
   useEffect(() => {
     let live = true;
     const t = setTimeout(() => {
-      axios.post(`${API}/content/image-animation/render`, { animation, image_url: imageUrl || null }, { background: true })
+      axios.post(`${API}/content/image-animation/render`, { animation, image_url: imageUrl || null, video_url: videoUrl || null }, { background: true })
         .then(({ data }) => { if (live) setHtml(data.html); })
         .catch(() => {});
     }, 250);
@@ -54,10 +54,11 @@ const STARTER_CSS = `.scene { position:absolute; inset:0; display:flex; flex-dir
 const TABS = [
   { id: 'countdown', label: 'Countdown', icon: Clock },
   { id: 'html', label: 'HTML / CSS', icon: Code2 },
-  { id: 'gif', label: 'Animated image', icon: Film },
+  { id: 'gif', label: 'GIF or video', icon: Film },
 ];
 const POSITIONS = [['top', 'Top'], ['center', 'Middle'], ['bottom', 'Bottom']];
 const THEMES = [['glass', 'Glass'], ['dark', 'Dark'], ['light', 'Light'], ['brand', 'Colour']];
+const LOOKS = [['clean', 'Clean'], ['flip', 'Flip clock']];
 
 // datetime-local value <-> ISO with the browser's own time zone.
 function toLocalInput(iso) {
@@ -95,11 +96,12 @@ function Seg({ value, options, onChange, testid }) {
 const field = 'w-full h-9 px-3 rounded-xl bg-white border border-zinc-200 text-sm text-zinc-900 focus:outline-none focus:ring-2 focus:ring-[#7380b6]/30';
 const lab = 'block text-xs font-medium text-zinc-500 mb-1';
 
-export function ImageAnimationBuilder({ open, onOpenChange, contentId, imageUrl, animation, onChanged, onUploadImage }) {
+export function ImageAnimationBuilder({ open, onOpenChange, contentId, imageUrl, videoUrl, animation, onChanged, onUploadImage, onVideoChanged }) {
   const [tab, setTab] = useState('countdown');
   const [cd, setCd] = useState({});
   const [scene, setScene] = useState({ html: STARTER_HTML, css: STARTER_CSS, show_photo: false });
   const [saving, setSaving] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const fileRef = useRef(null);
 
   useEffect(() => {
@@ -114,6 +116,8 @@ export function ImageAnimationBuilder({ open, onOpenChange, contentId, imageUrl,
       theme: a.countdown?.theme || 'glass',
       accent: a.countdown?.accent || '#7380b6',
       show_days: a.countdown?.show_days !== false,
+      look: a.countdown?.look || 'clean',
+      show_labels: a.countdown?.show_labels !== false,
     });
     setScene(a.kind === 'html' ? { ...a.html } : { html: STARTER_HTML, css: STARTER_CSS, show_photo: false });
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -189,6 +193,10 @@ export function ImageAnimationBuilder({ open, onOpenChange, contentId, imageUrl,
                   <input id="cd-ended" className={field} maxLength={80} value={cd.ended_text || ''} onChange={(e) => setC('ended_text')(e.target.value)} placeholder="Nu live!" />
                 </div>
                 <div>
+                  <span className={lab}>Look</span>
+                  <Seg value={cd.look} options={LOOKS} onChange={setC('look')} testid="cd-look" />
+                </div>
+                <div>
                   <span className={lab}>Place</span>
                   <Seg value={cd.position} options={POSITIONS} onChange={setC('position')} testid="cd-pos" />
                 </div>
@@ -205,6 +213,10 @@ export function ImageAnimationBuilder({ open, onOpenChange, contentId, imageUrl,
                 <label className="flex items-center gap-2 text-sm text-zinc-700">
                   <input type="checkbox" checked={!!cd.show_days} onChange={(e) => setC('show_days')(e.target.checked)} />
                   Show days (otherwise hours keep counting up)
+                </label>
+                <label className="flex items-center gap-2 text-sm text-zinc-700">
+                  <input type="checkbox" checked={!!cd.show_labels} onChange={(e) => setC('show_labels')(e.target.checked)} />
+                  Show "days / hours / min / sec" under the numbers
                 </label>
                 {!imageUrl && <p className="text-xs text-amber-700">There's no photo yet: the countdown shows on a dark background.</p>}
               </>
@@ -236,21 +248,56 @@ export function ImageAnimationBuilder({ open, onOpenChange, contentId, imageUrl,
             )}
 
             {tab === 'gif' && (
-              <div className="rounded-2xl border-2 border-dashed border-zinc-200 p-6 text-center">
-                <Film className="w-6 h-6 mx-auto text-zinc-400" />
-                <p className="mt-2 text-sm text-zinc-700">Upload an animated GIF, WebP or APNG as the featured image.</p>
-                <p className="text-xs text-zinc-500 mt-1">It moves wherever the photo is shown, also on sites that don't use the embed.</p>
-                <button type="button" onClick={() => fileRef.current?.click()} data-testid="anim-upload"
-                  className="mt-4 inline-flex items-center gap-2 h-10 px-5 rounded-full bg-[#7380b6] hover:bg-[#5f6ca3] text-white text-sm font-medium">
-                  <Upload className="w-4 h-4" /> Choose a file
-                </button>
-                <input ref={fileRef} type="file" accept="image/gif,image/webp,image/apng,image/png" className="hidden"
-                  onChange={async (e) => {
-                    const f = e.target.files?.[0];
-                    e.target.value = '';
-                    if (f) { await onUploadImage?.(f); onOpenChange(false); }
-                  }} />
-                {animation && <p className="mt-3 text-xs text-zinc-500">A countdown or scene you saved stays on top of it; remove that to show only the moving image.</p>}
+              <div className="space-y-3">
+                <div className="rounded-2xl border-2 border-dashed border-zinc-200 p-6 text-center">
+                  <Film className="w-6 h-6 mx-auto text-zinc-400" />
+                  <p className="mt-2 text-sm text-zinc-700">Upload an animated GIF / WebP / APNG, or an MP4 / WebM video.</p>
+                  <p className="text-xs text-zinc-500 mt-1">
+                    A GIF replaces the photo. A video plays on a loop, without sound, in place of the photo; the photo stays as its cover
+                    and for sites that can't play video. A countdown can run on top of either.
+                  </p>
+                  <button type="button" onClick={() => fileRef.current?.click()} disabled={uploading} data-testid="anim-upload"
+                    className="mt-4 inline-flex items-center gap-2 h-10 px-5 rounded-full bg-[#7380b6] hover:bg-[#5f6ca3] text-white text-sm font-medium disabled:opacity-50">
+                    {uploading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />} {uploading ? 'Uploading…' : 'Choose a file'}
+                  </button>
+                  <input ref={fileRef} type="file" accept="image/gif,image/webp,image/apng,image/png,video/mp4,video/webm" className="hidden"
+                    onChange={async (e) => {
+                      const f = e.target.files?.[0];
+                      e.target.value = '';
+                      if (!f) return;
+                      if (f.type.startsWith('video/')) {
+                        setUploading(true);
+                        try {
+                          const body = new FormData();
+                          body.append('file', f);
+                          const { data } = await axios.post(`${API}/content/${contentId}/featured-video`, body);
+                          onVideoChanged?.(data.featured_video);
+                          toast.success('Video added: it loops in place of the photo');
+                        } catch (err) {
+                          toast.error(err.response?.data?.detail || 'Could not upload the video');
+                        } finally {
+                          setUploading(false);
+                        }
+                      } else {
+                        await onUploadImage?.(f);
+                        onOpenChange(false);
+                      }
+                    }} />
+                </div>
+                {videoUrl && (
+                  <div className="flex items-center justify-between gap-3 rounded-2xl bg-zinc-50 border border-zinc-200 px-3 py-2">
+                    <span className="text-sm text-zinc-700 inline-flex items-center gap-2"><Film className="w-4 h-4 text-zinc-500" /> Looping video on</span>
+                    <button type="button" data-testid="video-remove"
+                      onClick={async () => {
+                        try {
+                          await axios.delete(`${API}/content/${contentId}/featured-video`);
+                          onVideoChanged?.(null);
+                          toast.success('Video removed');
+                        } catch { toast.error('Could not remove the video'); }
+                      }}
+                      className="text-sm text-red-600 hover:underline">Remove video</button>
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -260,8 +307,8 @@ export function ImageAnimationBuilder({ open, onOpenChange, contentId, imageUrl,
             <p className={lab}>Preview</p>
             <div className="rounded-2xl overflow-hidden border border-zinc-200">
               {tab === 'gif'
-                ? (imageUrl ? <img src={imageUrl} alt="" className="w-full aspect-video object-cover" /> : <div className="aspect-video bg-zinc-100" />)
-                : <AnimatedImageFrame animation={draft} imageUrl={imageUrl} testid="anim-preview" />}
+                ? <AnimatedImageFrame animation={animation || null} imageUrl={imageUrl} videoUrl={videoUrl} testid="anim-preview" />
+                : <AnimatedImageFrame animation={draft} imageUrl={imageUrl} videoUrl={videoUrl} testid="anim-preview" />}
             </div>
             <p className="mt-2 text-xs text-zinc-500">
               Websites using the API get an <code className="font-mono">image_animation.embed_url</code> to show in a 16:9 frame; the plain photo stays in <code className="font-mono">image_url</code>.

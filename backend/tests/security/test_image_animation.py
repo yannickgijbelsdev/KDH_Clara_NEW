@@ -65,3 +65,26 @@ def test_bad_input_and_access(client, tokens, db):
     # Builder preview works for drafts.
     r = client.post("/api/content/image-animation/render", json={"animation": COUNTDOWN, "image_url": "https://img.example/p.jpg"}, headers=h)
     assert r.status_code == 200 and "Nog tot 2027" in r.json()["html"]
+
+
+def test_flip_clock_and_looping_video(client, tokens, db):
+    _article(db, featured_video={"url": "https://cdn.example/loop.mp4", "mime_type": "video/mp4"})
+    h = auth(tokens["admin_a"], SITE_A)
+    flip = {"kind": "countdown", "countdown": {**COUNTDOWN["countdown"], "look": "flip"}}
+    assert client.put("/api/content/art-1/image-animation", json=flip, headers=h).status_code == 200
+    page = client.get("/api/news/articles/cloudflare/image")
+    assert 'class="cd bottom glass flip' in page.text
+    assert '<video class="photo" src="https://cdn.example/loop.mp4"' in page.text and "loop" in page.text and "muted" in page.text
+    assert "media-src https:" in page.headers["content-security-policy"]
+    api = client.get("/api/news/articles/cloudflare").json()["image_animation"]
+    assert api["video_url"] == "https://cdn.example/loop.mp4" and api["kind"] == "countdown"
+
+    # Video alone (no countdown) is still announced to sites.
+    client.delete("/api/content/art-1/image-animation", headers=h)
+    assert client.get("/api/news/articles/cloudflare").json()["image_animation"]["kind"] == "video"
+
+    # Only real videos are taken.
+    r = client.post("/api/content/art-1/featured-video", files={"file": ("x.mp4", b"<html>not a video", "video/mp4")}, headers=h)
+    assert r.status_code in (400, 503)
+    r = client.post("/api/content/art-1/featured-video", files={"file": ("x.png", b"\x89PNG....", "image/png")}, headers=h)
+    assert r.status_code == 400

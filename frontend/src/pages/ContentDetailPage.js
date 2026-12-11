@@ -1347,7 +1347,7 @@ const ContentDetailPage = () => {
                     onClick={() => setAnimOpen(true)}
                     className="inline-flex items-center gap-1 text-xs font-medium text-violet-600 hover:text-violet-700 underline decoration-violet-300 hover:decoration-violet-500"
                   >
-                    {content.image_animation ? 'Edit animation' : 'Animate'}
+                    {content.image_animation || content.featured_video?.url ? 'Edit animation' : 'Animate'}
                   </button>
                   <button
                     type="button"
@@ -1384,12 +1384,12 @@ const ContentDetailPage = () => {
               </div>
               {(() => {
                 const fi = getArticleFeaturedImage();
-                if (content.image_animation) {
+                if (content.image_animation || content.featured_video?.url) {
                   return (
                     <div className="relative rounded-lg overflow-hidden border border-zinc-200" data-testid="featured-image-preview">
-                      <AnimatedImageFrame animation={content.image_animation} imageUrl={fi?.url} />
+                      <AnimatedImageFrame animation={content.image_animation || null} imageUrl={fi?.url} videoUrl={content.featured_video?.url} />
                       <span className="absolute top-2 left-2 text-[10px] bg-[#7380b6] text-white rounded-full px-2 py-0.5">
-                        {content.image_animation.kind === 'countdown' ? 'Countdown' : 'Animated scene'}
+                        {[content.featured_video?.url && 'Video', content.image_animation?.kind === 'countdown' && 'Countdown', content.image_animation?.kind === 'html' && 'Animated scene'].filter(Boolean).join(' + ')}
                       </span>
                     </div>
                   );
@@ -1439,6 +1439,8 @@ const ContentDetailPage = () => {
                 onOpenChange={setAnimOpen}
                 contentId={contentId}
                 imageUrl={getArticleFeaturedImage()?.url}
+                videoUrl={content.featured_video?.url}
+                onVideoChanged={(v) => setContent((c) => ({ ...c, featured_video: v }))}
                 animation={content.image_animation}
                 onChanged={(a) => setContent((c) => ({ ...c, image_animation: a }))}
                 onUploadImage={uploadNewsFeatured}

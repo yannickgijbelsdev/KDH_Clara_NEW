@@ -152,6 +152,8 @@ class ContentItemResponse(BaseModel):
     featured_image: Optional[ContentFeaturedImage] = None
     # Countdown or HTML/CSS scene shown on the featured image (services/image_animation.py)
     image_animation: Optional[dict] = None
+    # Looping MP4 / WebM shown in place of the photo (photo = poster)
+    featured_video: Optional[dict] = None
     external_featured_image: Optional[str] = None  # URL from imported WordPress articles
     source: Optional[str] = None  # Source site name (e.g., "MFY", "GRK")
     source_url: Optional[str] = None  # Original article URL

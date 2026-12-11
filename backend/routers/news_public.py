@@ -720,11 +720,13 @@ async def article_animated_image(article_id: str):
     item = await db.content_items.find_one(
         {"$or": [{"id": article_id}, {"slug": article_id}], **PUBLIC_BASE_QUERY},
         {"_id": 0, "id": 1, "featured_image": 1, "image_animation": 1, "featured_image_url": 1, "image_url": 1,
-         "cover_image_url": 1, "external_featured_image": 1, "imported_image_url": 1, "body": 1},
+         "cover_image_url": 1, "external_featured_image": 1, "imported_image_url": 1, "body": 1,
+         "featured_video": 1},
     )
     if not item:
         raise HTTPException(status_code=404, detail="Article not found")
-    page, nonce = render(item.get("image_animation"), _build_image_url(item))
+    page, nonce = render(item.get("image_animation"), _build_image_url(item),
+                         video_url=(item.get("featured_video") or {}).get("url"))
     return HTMLResponse(page, headers={
         "Content-Security-Policy": csp(nonce),
         "Cache-Control": "public, max-age=60",
