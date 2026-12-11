@@ -66,19 +66,21 @@ function CopyField({ value, mono = true, multiline = false }) {
     setTimeout(() => setCopied(false), 1500);
   };
   return (
-    <div className="relative rounded-2xl bg-zinc-50 border border-zinc-200">
+    <div className="relative min-w-0 w-full rounded-2xl bg-zinc-50 border border-zinc-200">
       {multiline ? (
-        <pre className={`text-xs text-zinc-800 p-3 pr-12 overflow-x-auto ${mono ? 'font-mono' : ''}`}>{value}</pre>
+        <pre className={`text-xs text-zinc-800 p-3 pr-24 overflow-x-auto max-w-full ${mono ? 'font-mono' : ''}`}>{value}</pre>
       ) : (
-        <div className={`text-xs text-zinc-800 px-3 h-11 pr-12 flex items-center truncate ${mono ? 'font-mono' : ''}`}>{value}</div>
+        /* The whole link, wrapped over a few lines: nothing hidden, nothing sticking out. */
+        <div className={`text-xs leading-5 text-zinc-800 py-3 pl-3 pr-24 break-all select-all ${mono ? 'font-mono' : ''}`}>{value}</div>
       )}
       <button
         type="button"
         onClick={copy}
-        className="absolute right-2 top-2 w-8 h-8 rounded-full flex items-center justify-center text-zinc-500 hover:text-zinc-900 hover:bg-white"
+        className={`absolute right-2 top-2 h-8 px-3 rounded-full inline-flex items-center gap-1.5 text-xs font-medium border clara-trans ${copied ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : 'bg-white border-zinc-200 text-zinc-700 hover:text-zinc-900 hover:border-zinc-300'}`}
         aria-label="Copy"
       >
-        {copied ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
+        {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+        {copied ? 'Copied' : 'Copy'}
       </button>
     </div>
   );
@@ -336,7 +338,7 @@ export default function AiConnectors({ className = 'bg-white rounded-[28px] clar
       )}
 
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto rounded-[28px] bg-white border-zinc-200 p-6">
+        <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto overflow-x-hidden rounded-[28px] bg-white border-zinc-200 p-6 [&>*]:min-w-0">
           <div className="flex items-center gap-2 text-xs text-zinc-400 mb-1">
             <span className={step === 1 ? 'text-[#5f6ca3] font-medium' : ''}>1 Name</span>
             <span>›</span>
@@ -385,7 +387,7 @@ export default function AiConnectors({ className = 'bg-white rounded-[28px] clar
                 Copy it now: for your safety Clara shows it only once. Treat it like a password.
                 Claude and ChatGPT need this link; for Claude Code and other apps the next step uses a header instead.
               </DialogDescription>
-              <div className="mt-4"><CopyField value={created.url} /></div>
+              <div className="mt-4 min-w-0"><CopyField value={created.url} /></div>
               <div className="flex justify-end mt-6">
                 <button type="button" onClick={() => setStep(3)} className="h-10 px-5 rounded-full bg-[#7380b6] hover:bg-[#5f6ca3] text-white text-sm font-medium">
                   I copied it
@@ -408,7 +410,7 @@ export default function AiConnectors({ className = 'bg-white rounded-[28px] clar
         </DialogContent>
       </Dialog>
       <Dialog open={!!editing} onOpenChange={(v) => { if (!v) setEditing(null); }}>
-        <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto rounded-[28px] bg-white border-zinc-200 p-6" data-testid="mcp-rights-dialog">
+        <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto overflow-x-hidden rounded-[28px] bg-white border-zinc-200 p-6 [&>*]:min-w-0" data-testid="mcp-rights-dialog">
           <DialogTitle className="text-lg text-zinc-900">Rights for “{editing?.name}”</DialogTitle>
           <DialogDescription className="text-sm text-zinc-500">What Claude, ChatGPT or another app may do in Clara with this connector.</DialogDescription>
           <div className="mt-4"><Rights scopes={scopes} setScopes={setScopes} sites={sites} setSites={setSites} /></div>

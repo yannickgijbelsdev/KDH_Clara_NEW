@@ -101,7 +101,7 @@ function AppLogo({ client, size = 48 }) {
 }
 
 /** Shared status, polled faster while a connector is being used. */
-function useMcpStatus() {
+function useMcpStatus(watching = false) {
   const { token } = useAuth();
   const [status, setStatus] = useState(null);
   const load = useCallback(() => {
@@ -117,10 +117,11 @@ function useMcpStatus() {
   }, [load]);
   useEffect(() => {
     // No answer yet (e.g. the first call raced the sign-in): try again quickly.
-    const ms = !status ? 2000 : status.active ? 5000 : 15000;
+    // While the chat is open it keeps up even if the live socket is down.
+    const ms = !status ? 2000 : watching ? 3000 : status.active ? 5000 : 15000;
     const t = setInterval(() => { if (document.visibilityState === 'visible') load(); }, ms);
     return () => clearInterval(t);
-  }, [load, !!status, status?.active]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [load, !!status, status?.active, watching]); // eslint-disable-line react-hooks/exhaustive-deps
   return status;
 }
 
@@ -217,8 +218,8 @@ export function McpHead({ status, open, onToggle, onLogs }) {
 
 /** State + panel + log for the MCP head; render <McpHead/> wherever the heads stack is. */
 export function useMcpHead() {
-  const status = useMcpStatus();
   const [open, setOpen] = useState(false);
+  const status = useMcpStatus(open);
   const [logOpen, setLogOpen] = useState(false);
   const enabled = !!status?.enabled;
   const client = (status?.active && status?.active_client) || (status?.clients || [])[0] || 'AI app';
