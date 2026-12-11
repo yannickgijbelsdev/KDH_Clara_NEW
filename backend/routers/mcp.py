@@ -40,6 +40,8 @@ INSTRUCTIONS = (
     "Clara manages radio stations and their websites: shows and schedules, "
     "articles in the content library, and the sites a user has access to. "
     "Call list_sites first; other tools take a site slug from that list. "
+    "For a show's rundown: get_schedule gives each show's id, get_rundown reads it, "
+    "add_rundown_items / update_rundown_item / move_rundown_item / delete_rundown_item change it. "
     "create_draft saves a new article as a draft. publish_article puts an article "
     "live on the site; only site admins and news admins may do that, and the "
     "article needs a featured image with a photo credit (give image_url and "
@@ -61,11 +63,12 @@ def _public_base(request: Request) -> str:
 # What a connector may do. Each person picks these per connector; their own
 # role on a site still applies on top.
 SCOPES = {
-    "read": "See sites, schedules and articles",
+    "read": "See sites, schedules, rundowns and articles",
     "drafts": "Save new articles as drafts",
     "edit": "Change existing articles",
     "publish": "Publish and unpublish articles",
     "delete": "Move articles to the trash",
+    "rundown": "Fill in show rundowns",
 }
 DEFAULT_SCOPES = ["read", "drafts"]
 
@@ -296,6 +299,169 @@ class ToolError(Exception):
     pass
 
 
+# ── Rundowns ─────────────────────────────────────────────────────────
+# Same rules as the show page: site editors and admins, or a member /
+# presenter of that show, may change its rundown.
+
+RUNDOWN_TYPES = ("talk", "music", "item", "ad")
+
+
+async def _show(user: dict, args: dict) -> tuple:
+    site = await _site(user, args.get("site"))
+    show = await db.shows.find_one({"id": (args.get("show_id") or "").strip(), "main_site_id": site["id"]}, {"_id": 0})
+    if not show:
+        raise ToolError("Show not found on that site. get_schedule lists the shows with their id.")
+    return site, show
+
+
+def _may_edit_rundown(user: dict, site: dict, show: dict) -> bool:
+    if site.get("role") in EDIT_ROLES:
+        return True
+    return user["id"] in (show.get("members") or []) or user["id"] in (show.get("presenter_ids") or [])
+
+
+async def _rundown_items(show_id: str) -> list:
+    return await db.rundown_items.find({"show_id": show_id}, {"_id": 0}).sort("order", 1).to_list(1000)
+
+
+def _rundown_out(show: dict, items: list) -> dict:
+    return {
+        "show": {"id": show["id"], "title": show.get("title"), "date": show.get("date"),
+                 "start": show.get("start_time"), "end": show.get("end_time")},
+        "items": [
+            {"id": i["id"], "position": n + 1, "type": i.get("type"), "title": i.get("title"),
+             "duration": i.get("duration") or "", "notes": _text(i.get("notes") or "", 4000)}
+            for n, i in enumerate(items)
+        ],
+    }
+
+
+def _clean_item(raw: dict, partial: bool = False) -> dict:
+    out = {}
+    if not partial or raw.get("type") is not None:
+        t = (raw.get("type") or "talk").strip().lower()
+        if t not in RUNDOWN_TYPES:
+            raise ToolError(f"type must be one of: {', '.join(RUNDOWN_TYPES)}")
+        out["type"] = t
+    if not partial or raw.get("title") is not None:
+        title = (raw.get("title") or "").strip()
+        if not title:
+            raise ToolError("Every rundown item needs a title.")
+        out["title"] = title[:300]
+    if not partial or raw.get("notes") is not None:
+        out["notes"] = (raw.get("notes") or "").strip()[:20000]
+    if not partial or raw.get("duration") is not None:
+        d = (raw.get("duration") or "").strip()
+        if d and not re.match(r"^\d{1,3}(:[0-5]\d){0,2}$", d):
+            raise ToolError("duration looks like 3:30 (minutes:seconds) or 1:05:00.")
+        out["duration"] = d
+    return out
+
+
+async def _attribution(user: dict) -> dict:
+    from routers.shows import _get_user_attribution
+    return await _get_user_attribution(user)
+
+
+async def _broadcast(show_id: str, event: dict):
+    try:
+        from services.websocket import ws_manager
+        await ws_manager.broadcast(f"show_{show_id}", event)
+    except Exception:
+        log.warning("Could not broadcast rundown change", exc_info=True)
+
+
+async def tool_get_rundown(user: dict, args: dict) -> Any:
+    _, show = await _show(user, args)
+    return _rundown_out(show, await _rundown_items(show["id"]))
+
+
+async def _editable_show(user: dict, args: dict) -> tuple:
+    site, show = await _show(user, args)
+    if not _may_edit_rundown(user, site, show):
+        raise ToolError("You can't change this show's rundown (editors, admins and the show's own team only).")
+    return site, show
+
+
+async def tool_add_rundown_items(user: dict, args: dict) -> Any:
+    _, show = await _editable_show(user, args)
+    raw = args.get("items")
+    if not isinstance(raw, list) or not raw:
+        raise ToolError("Pass items: a list of {type, title, duration, notes}.")
+    if len(raw) > 100:
+        raise ToolError("At most 100 items at once.")
+    clean = [_clean_item(r if isinstance(r, dict) else {}) for r in raw]
+    items = await _rundown_items(show["id"])
+    pos = args.get("position")
+    at = len(items) if not pos else max(0, min(int(pos) - 1, len(items)))
+    who = await _attribution(user)
+    now = datetime.now(timezone.utc).isoformat()
+    new = [{"id": str(uuid.uuid4()), "show_id": show["id"], **c, "created_at": now,
+            "created_by": who, "last_edited_by": who, "created_via": "mcp"} for c in clean]
+    ordered = items[:at] + new + items[at:]
+    if new:
+        await db.rundown_items.insert_many([{**d, "order": ordered.index(d)} for d in new])
+    for n, i in enumerate(ordered):
+        if i not in new and i.get("order") != n:
+            await db.rundown_items.update_one({"id": i["id"]}, {"$set": {"order": n}})
+    final = await _rundown_items(show["id"])
+    for d in new:
+        await _broadcast(show["id"], {"type": "item_created", "item": next(x for x in final if x["id"] == d["id"]), "user": who})
+    await _broadcast(show["id"], {"type": "items_reordered", "item_ids": [x["id"] for x in final], "items": final, "user": who})
+    return {"added": len(new), **_rundown_out(show, final)}
+
+
+async def tool_update_rundown_item(user: dict, args: dict) -> Any:
+    _, show = await _editable_show(user, args)
+    item = await db.rundown_items.find_one({"id": args.get("item_id"), "show_id": show["id"]}, {"_id": 0})
+    if not item:
+        raise ToolError("Rundown item not found. get_rundown lists the items with their id.")
+    change = _clean_item(args, partial=True)
+    if not change:
+        raise ToolError("Nothing to change: pass type, title, duration or notes.")
+    who = await _attribution(user)
+    await db.rundown_items.update_one({"id": item["id"]}, {"$set": {**change, "last_edited_by": who}})
+    updated = await db.rundown_items.find_one({"id": item["id"]}, {"_id": 0})
+    await _broadcast(show["id"], {"type": "item_updated", "item": updated, "user": who})
+    return _rundown_out(show, await _rundown_items(show["id"]))
+
+
+async def tool_move_rundown_item(user: dict, args: dict) -> Any:
+    _, show = await _editable_show(user, args)
+    items = await _rundown_items(show["id"])
+    item = next((i for i in items if i["id"] == args.get("item_id")), None)
+    if not item:
+        raise ToolError("Rundown item not found. get_rundown lists the items with their id.")
+    try:
+        to = int(args.get("position"))
+    except (TypeError, ValueError):
+        raise ToolError("position is the new place in the rundown, starting at 1.")
+    rest = [i for i in items if i["id"] != item["id"]]
+    rest.insert(max(0, min(to - 1, len(rest))), item)
+    for n, i in enumerate(rest):
+        if i.get("order") != n:
+            await db.rundown_items.update_one({"id": i["id"]}, {"$set": {"order": n}})
+    final = await _rundown_items(show["id"])
+    await _broadcast(show["id"], {"type": "items_reordered", "item_ids": [x["id"] for x in final], "items": final,
+                                  "user": {"id": user["id"], "name": user.get("name")}})
+    return _rundown_out(show, final)
+
+
+async def tool_delete_rundown_item(user: dict, args: dict) -> Any:
+    _, show = await _editable_show(user, args)
+    res = await db.rundown_items.delete_one({"id": args.get("item_id"), "show_id": show["id"]})
+    if not res.deleted_count:
+        raise ToolError("Rundown item not found. get_rundown lists the items with their id.")
+    left = await _rundown_items(show["id"])
+    for n, i in enumerate(left):  # close the gap
+        if i.get("order") != n:
+            await db.rundown_items.update_one({"id": i["id"]}, {"$set": {"order": n}})
+    await _broadcast(show["id"], {"type": "item_deleted", "item_id": args.get("item_id"),
+                                  "user": {"id": user["id"], "name": user.get("name")}})
+    return _rundown_out(show, await _rundown_items(show["id"]))
+
+
+
 # ── Tools ────────────────────────────────────────────────────────────
 
 async def tool_list_sites(user: dict, args: dict) -> Any:
@@ -331,6 +497,7 @@ async def tool_get_schedule(user: dict, args: dict) -> Any:
         "to": end.isoformat(),
         "shows": [
             {
+                "id": s.get("id"),
                 "title": s.get("title"),
                 "date": s.get("date"),
                 "start": s.get("start_time"),
@@ -639,6 +806,68 @@ TOOLS = {
         "destructive": True,
         "scope": "delete",
     },
+    "get_rundown": {
+        "fn": tool_get_rundown,
+        "scope": "read",
+        "description": "Read a show's rundown (running order): every item with its id, position, type, title, duration and notes.",
+        "inputSchema": {"type": "object", "properties": {"site": SITE_ARG, "show_id": {"type": "string", "description": "Show id from get_schedule"}}, "required": ["site", "show_id"]},
+        "readOnly": True,
+    },
+    "add_rundown_items": {
+        "fn": tool_add_rundown_items,
+        "scope": "rundown",
+        "description": "Add one or more items to a show's rundown, at the end or from a given position. "
+                       "Site editors and admins, or the show's own team.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "site": SITE_ARG, "show_id": {"type": "string", "description": "Show id from get_schedule"},
+                "items": {"type": "array", "minItems": 1, "maxItems": 100, "items": {
+                    "type": "object", "properties": {"type": {"type": "string", "enum": ["talk", "music", "item", "ad"], "description": "talk = spoken segment, music = song or jingle, ad = ad break, item = anything else"},
+                "title": {"type": "string"},
+                "duration": {"type": "string", "description": "Length as m:ss, e.g. 3:30"},
+                "notes": {"type": "string", "description": "Script or notes for the presenter"},}, "required": ["title"]}},
+                "position": {"type": "integer", "minimum": 1, "description": "Insert from this place (1 = top). Default: at the end."},
+            },
+            "required": ["site", "show_id", "items"],
+        },
+        "readOnly": False,
+    },
+    "update_rundown_item": {
+        "fn": tool_update_rundown_item,
+        "scope": "rundown",
+        "description": "Change one rundown item. Only pass what changes.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"site": SITE_ARG, "show_id": {"type": "string", "description": "Show id from get_schedule"}, "item_id": {"type": "string"}, "type": {"type": "string", "enum": ["talk", "music", "item", "ad"], "description": "talk = spoken segment, music = song or jingle, ad = ad break, item = anything else"},
+                "title": {"type": "string"},
+                "duration": {"type": "string", "description": "Length as m:ss, e.g. 3:30"},
+                "notes": {"type": "string", "description": "Script or notes for the presenter"},},
+            "required": ["site", "show_id", "item_id"],
+        },
+        "readOnly": False,
+    },
+    "move_rundown_item": {
+        "fn": tool_move_rundown_item,
+        "scope": "rundown",
+        "description": "Move a rundown item to another place in the running order.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"site": SITE_ARG, "show_id": {"type": "string", "description": "Show id from get_schedule"}, "item_id": {"type": "string"},
+                           "position": {"type": "integer", "minimum": 1, "description": "New place, 1 = top"}},
+            "required": ["site", "show_id", "item_id", "position"],
+        },
+        "readOnly": False,
+    },
+    "delete_rundown_item": {
+        "fn": tool_delete_rundown_item,
+        "scope": "rundown",
+        "description": "Remove an item from a show's rundown. Only when the user asks.",
+        "inputSchema": {"type": "object", "properties": {"site": SITE_ARG, "show_id": {"type": "string", "description": "Show id from get_schedule"}, "item_id": {"type": "string"}},
+                        "required": ["site", "show_id", "item_id"]},
+        "readOnly": False,
+        "destructive": True,
+    },
     "publish_article": {
         "fn": tool_publish_article,
         "scope": "publish",
@@ -696,6 +925,11 @@ def _summary(tool: str, args: dict) -> str:
         "get_article": f"Read an article on {site}",
         "create_draft": f"Saved a draft on {site}: “{(a.get('title') or '')[:80]}”",
         "publish_article": f"Published an article on {site}",
+        "get_rundown": f"Read a rundown on {site}",
+        "add_rundown_items": f"Added {len(a.get('items') or [])} rundown item(s) on {site}",
+        "update_rundown_item": f"Changed a rundown item on {site}",
+        "move_rundown_item": f"Moved a rundown item on {site}",
+        "delete_rundown_item": f"Removed a rundown item on {site}",
     }
     return parts.get(tool) or tool
 

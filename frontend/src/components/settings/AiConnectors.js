@@ -117,13 +117,14 @@ function Instructions({ connector }) {
 }
 
 const SCOPE_INFO = {
-  read: { label: 'Read', hint: 'Sites, schedules and articles. Always on.' },
+  read: { label: 'Read', hint: 'Sites, schedules, rundowns and articles. Always on.' },
   drafts: { label: 'Save drafts', hint: 'New articles, never published by themselves' },
   edit: { label: 'Edit articles', hint: 'Change title, text, intro or photo' },
   publish: { label: 'Publish', hint: 'Put articles live or take them offline (site and news admins)' },
   delete: { label: 'Delete', hint: 'Move articles to the trash; you can restore them in Clara' },
+  rundown: { label: 'Rundowns', hint: "Add, change, move and remove items in a show's rundown" },
 };
-const SCOPE_ORDER = ['read', 'drafts', 'edit', 'publish', 'delete'];
+const SCOPE_ORDER = ['read', 'drafts', 'edit', 'rundown', 'publish', 'delete'];
 export const DEFAULT_SCOPES = ['read', 'drafts'];
 
 /** What a connector may do in Clara, and on which sites. Your own role still applies. */

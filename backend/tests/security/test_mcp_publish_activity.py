@@ -75,7 +75,7 @@ def test_status_shows_app_and_what_was_asked(client, tokens, db):
 def test_new_connectors_read_and_draft_only(client, tokens, db):
     t = _connector(client, tokens, "admin_a", scopes=None)
     names = {x["name"] for x in _rpc(client, t, "tools/list")["tools"]}
-    assert names == {"list_sites", "get_schedule", "search_content", "get_article", "create_draft"}
+    assert names == {"list_sites", "get_schedule", "search_content", "get_article", "get_rundown", "create_draft"}
     _, draft = _call(client, t, "create_draft", site="site-a", title="x", body="y")
     err, msg = _call(client, t, "delete_article", site="site-a", id=draft["id"])
     assert err and "isn't allowed" in msg
