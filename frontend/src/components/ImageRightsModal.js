@@ -172,7 +172,7 @@ export default function ImageRightsModal({
             Manage image rights
           </DialogTitle>
           <DialogDescription className="text-zinc-500 text-sm">
-            Fill in at least a <strong>source</strong> for every image. Publishing to the News API
+            Fill in at least a <strong>source</strong> for every image. Publishing to the API
             is disabled while any image rights are missing. The caption will be shown automatically
             under each photo on the public website.
           </DialogDescription>

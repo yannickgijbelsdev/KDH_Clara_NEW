@@ -63,7 +63,7 @@ const OPTIONAL_FEATURE_INFO = {
   wordpress:        { icon: ExternalLink, label: 'WordPress',       desc: 'Publish via WordPress plugin',          color: '#0073aa' },
   task_boards:      { icon: LayoutGrid,label: 'Task Boards',        desc: 'Kanban boards and project tasks',       color: '#8b5cf6' },
   zerotier:         { icon: Network,   label: 'ZeroTier',           desc: 'Private network connectivity',          color: '#10b981' },
-  clara_publish:    { icon: Plug,      label: 'Publish via Clara',  desc: 'Publish articles directly through Clara\'s News API (no WordPress required)', color: '#7c1ac8' },
+  clara_publish:    { icon: Plug,      label: 'Publish via Clara',  desc: 'Publish articles directly through Clara\'s API (no WordPress required)', color: '#7c1ac8' },
   firewall:         { icon: Shield,    label: 'Firewall',           desc: 'Global Protect / WAF rules',            color: '#ef4444' },
   activity_logs:    { icon: FileCode,  label: 'Activity Logs',      desc: 'Audit trail of admin actions',          color: '#6b7280' },
   trash:            { icon: Plug,      label: 'Trash',              desc: 'Soft-delete recovery bin',              color: '#71717a' },

@@ -67,7 +67,7 @@ export default function ImageCopyrightDialog({ open, onOpenChange, initial = {},
             Photo attribution
           </DialogTitle>
           <p className="text-xs text-zinc-500 mt-1">
-            Travels with the image when it's pushed to WordPress (caption / alt text) and the Clara News API
+            Travels with the image when it's pushed to WordPress (caption / alt text) and the Clara API
             (<code className="bg-zinc-100 px-1 rounded">image_attribution</code> field + <code className="bg-zinc-100 px-1 rounded">&lt;figcaption&gt;</code>).
           </p>
         </DialogHeader>

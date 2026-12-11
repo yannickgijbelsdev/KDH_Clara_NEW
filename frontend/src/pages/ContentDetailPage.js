@@ -190,7 +190,7 @@ const ContentDetailPage = () => {
     setClaraPublishBusy(true);
     try {
       const r = await axios.post(`${API}/content/${contentId}/publish-clara`, null);
-      toast.success(r.data?.public_url ? `Published — ${r.data.public_url}` : 'Published to Clara News', {
+      toast.success(r.data?.public_url ? `Published — ${r.data.public_url}` : 'Published to the API', {
         action: { label: 'Share', onClick: () => setShareOpen(true) },
       });
       // Reload content to refresh status
@@ -205,11 +205,11 @@ const ContentDetailPage = () => {
 
   const unpublishViaClara = useCallback(async () => {
     if (!contentId) return;
-    if (!await confirmAction('Unpublish this article from Clara News? It will disappear from the public News API immediately.')) return;
+    if (!await confirmAction('Unpublish this article from the API? It disappears from the API right away.')) return;
     setClaraPublishBusy(true);
     try {
       await axios.post(`${API}/content/${contentId}/unpublish-clara`, null);
-      toast.success('Unpublished from Clara News');
+      toast.success('Unpublished from the API');
       fetchContent();
     } catch (e) {
       toast.error(e.response?.data?.detail || 'Unpublish failed');
@@ -1016,7 +1016,7 @@ const ContentDetailPage = () => {
                   ) : (
                     <img src="/clara-chevron.png" alt="" aria-hidden="true" className="w-7 h-7 object-contain brightness-0 invert -ml-1" />
                   )}
-                  {content?.status === 'published' ? 'Sync to News API' : 'Publish to News API'}
+                  {content?.status === 'published' ? 'Sync to API' : 'Publish to API'}
                 </Button>
               </>
             )}
@@ -1051,7 +1051,7 @@ const ContentDetailPage = () => {
                 <button type="button" onClick={() => setShowRightsModal(true)} className="clara-toast-action" data-testid="rights-blocked-warning">Fill in rights</button>
               )}
               {content?.status === 'published' && (
-                <button type="button" onClick={() => unpublishViaClara()} disabled={claraPublishBusy} className="clara-toast-cancel" data-testid="unpublish-clara-btn">Unpublish from News API</button>
+                <button type="button" onClick={() => unpublishViaClara()} disabled={claraPublishBusy} className="clara-toast-cancel" data-testid="unpublish-clara-btn">Unpublish from API</button>
               )}
             </>
           )}
@@ -1059,8 +1059,8 @@ const ContentDetailPage = () => {
           {isPublishBlocked
             ? 'An admin still has to approve this article before it can go out.'
             : !hasFeaturedImage
-              ? 'The News API needs a featured image. Upload one below or pick a stock photo.'
-              : 'Every photo needs a source and a license before the article can go to the News API.'}
+              ? 'The API needs a featured image. Upload one below or pick a stock photo.'
+              : 'Every photo needs a source and a license before the article can go to the API.'}
         </Notice>
       )}
 
@@ -2045,7 +2045,7 @@ const ContentDetailPage = () => {
       />
 
       {/* Image rights enforcement modal — auto-opens on load if any image
-          (featured or inline) is missing its credit. Publishing to News API
+          (featured or inline) is missing its credit. Publishing to the API
           is blocked while rights are missing. */}
       <ImageRightsModal
         open={showRightsModal}

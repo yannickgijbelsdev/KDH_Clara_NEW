@@ -210,7 +210,7 @@ const ContentLibraryPage = () => {
     const confirm1 = await confirmAction(
       'Delete ALL articles for this main site?\n\n' +
       'Every article (draft, ready and published) will be moved to Trash and ' +
-      'the public News API will go empty. Recoverable from the admin Trash view.'
+      'the public API will go empty. Recoverable from the admin Trash view.'
     );
     if (!confirm1) return;
     const alsoWp = await confirmAction({
@@ -270,7 +270,7 @@ const ContentLibraryPage = () => {
     if (selectedIds.size === 0) return;
     const ok = await confirmAction(
       `Delete ${selectedIds.size} article${selectedIds.size === 1 ? '' : 's'}?\n\n` +
-      'They will be moved to the Trash (soft delete) and disappear from the News API immediately.'
+      'They will be moved to the Trash (soft delete) and disappear from the API immediately.'
     );
     if (!ok) return;
     setBulkPublishing(true);
@@ -315,7 +315,7 @@ const ContentLibraryPage = () => {
         const reasonText = noImg > 0 ? ` (${noImg} missing featured image)` : '';
         toast.message(`Published ${published} · skipped ${skipped}${reasonText}`);
       } else {
-        toast.success(`Published ${published} article${published === 1 ? '' : 's'} to News API`);
+        toast.success(`Published ${published} article${published === 1 ? '' : 's'} to API`);
       }
       clearSelection();
       fetchContent();
@@ -484,7 +484,7 @@ const ContentLibraryPage = () => {
         actions={(
           <>
             {user?.is_support_staff && (
-              <HeaderButton icon={Trash2} onClick={unpublishAllNews} data-testid="unpublish-all-news-btn" title="Koodh Support only: unpublish every News API article on this site">Unpublish all news</HeaderButton>
+              <HeaderButton icon={Trash2} onClick={unpublishAllNews} data-testid="unpublish-all-news-btn" title="Koodh Support only: unpublish every API article on this site">Unpublish all news</HeaderButton>
             )}
             {isEditor && <HeaderButton primary icon={Plus} onClick={() => setIsCreateOpen(true)} data-testid="create-content-btn">New article</HeaderButton>}
           </>
@@ -734,7 +734,7 @@ const ContentLibraryPage = () => {
               data-testid="bulk-publish-clara-btn"
               className="bg-white text-zinc-900 hover:bg-zinc-100 gap-1.5"
             >
-              {bulkPublishing ? 'Publishing…' : 'Publish to News API'}
+              {bulkPublishing ? 'Publishing…' : 'Publish to API'}
             </Button>
           </div>
         </div>
@@ -751,7 +751,7 @@ const ContentLibraryPage = () => {
           >
             {filteredContent.every((c) => selectedIds.has(c.id)) ? 'Deselect all' : `Select all (${filteredContent.length})`}
           </button>
-          <span className="text-zinc-400">Bulk push to News API instead of WordPress</span>
+          <span className="text-zinc-400">Bulk push to API instead of WordPress</span>
         </div>
       )}
 
@@ -899,11 +899,29 @@ const ContentLibraryPage = () => {
                           {typeLabels[item.type]}
                         </span>
                         
-                        {item.category && (
-                          <span className="flex items-center gap-1 text-[#7380b6]">
-                            {item.category.name}
-                          </span>
-                        )}
+                        {(() => {
+                          // Every article shows its category; none set is shown too, so it's easy to spot.
+                          const cat = item.category || categories.find((c) => c.id === item.category_id);
+                          return cat ? (
+                            <button
+                              type="button"
+                              data-testid={`category-pill-${item.id}`}
+                              title={`Show only ${cat.name}`}
+                              onClick={(e) => { e.stopPropagation(); setCategoryFilter(cat.id); }}
+                              className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#7380b6]/10 text-[#5f6ca3] border border-[#7380b6]/25 text-[11px] font-medium hover:bg-[#7380b6]/15 clara-trans"
+                            >
+                              <span className="w-1.5 h-1.5 rounded-full bg-[#7380b6]" aria-hidden="true" />
+                              {cat.name}
+                            </button>
+                          ) : (
+                            <span
+                              data-testid={`category-pill-${item.id}`}
+                              className="inline-flex items-center px-2.5 py-0.5 rounded-full border border-dashed border-zinc-300 text-zinc-400 text-[11px]"
+                            >
+                              No category
+                            </span>
+                          );
+                        })()}
 
                         {/* Distribution channel badges — News API and/or WordPress */}
                         {item.status === 'published' && (
@@ -911,7 +929,7 @@ const ContentLibraryPage = () => {
                             data-testid="badge-news-api"
                             className="flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-medium"
                           >
-                            <img src="/clara-chevron.png" alt="" aria-hidden="true" className="w-3.5 h-3.5 object-contain" /> News API
+                            <img src="/clara-chevron.png" alt="" aria-hidden="true" className="w-3.5 h-3.5 object-contain" /> API
                           </span>
                         )}
                         {(item.publish_statuses || []).some((ps) => ps.sync_status === 'synced') && (

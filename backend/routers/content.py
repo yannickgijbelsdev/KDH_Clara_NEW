@@ -2089,7 +2089,7 @@ async def publish_via_clara_api(
     if not await _content_has_any_image(content):
         raise HTTPException(
             status_code=409,
-            detail="Add a featured image before publishing to the News API. It becomes the article's main photo.",
+            detail="Add a featured image before publishing to the API. It becomes the article's main photo.",
         )
 
     # Image rights: every image (featured + inline body) must carry at least
