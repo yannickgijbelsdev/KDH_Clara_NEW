@@ -1675,16 +1675,31 @@ async def create_rundown_item(
 async def reorder_rundown(
     show_id: str,
     reorder_data: ReorderRequest,
-    current_user: dict = Depends(require_editor_or_admin)
+    request: Request,
+    current_user: dict = Depends(get_current_user)
 ):
-    """Reorder rundown items (editor or admin only)."""
-    show = await db.shows.find_one(
-        {"id": show_id, "team_id": current_user.get('team_id')}
-    )
+    """Reorder rundown items (drag and drop). Same people who may add or
+    change items: editors, admins and the show's own team."""
+    # Look the show up in the open site, like the other rundown routes; the
+    # old team-only lookup missed every show of a main site (404 on drag).
+    main_site_id = await get_main_site_id_from_header(request)
+    if main_site_id:
+        show = await db.shows.find_one({"id": show_id, "main_site_id": main_site_id})
+    else:
+        show = await db.shows.find_one({"id": show_id, "team_id": current_user.get('team_id')})
     if not show:
         raise HTTPException(status_code=404, detail="Show not found")
-    
-    for index, item_id in enumerate(reorder_data.item_ids):
+
+    from services.auth import _role_allows
+    is_member = current_user["id"] in (show.get("members") or []) or current_user["id"] in (show.get("presenter_ids") or [])
+    if not is_member and current_user.get("role") not in ("admin", "editor") \
+            and not await _role_allows(request, current_user, ("admin", "news_admin", "editor")):
+        raise HTTPException(status_code=403, detail="Not authorized to edit this rundown")
+
+    # Only this show's items; the rest of the list keeps its place behind them.
+    known = {i["id"] for i in await db.rundown_items.find({"show_id": show_id}, {"_id": 0, "id": 1}).to_list(1000)}
+    ids = [i for i in dict.fromkeys(reorder_data.item_ids) if i in known]
+    for index, item_id in enumerate(ids):
         await db.rundown_items.update_one(
             {"id": item_id, "show_id": show_id},
             {"$set": {"order": index}}

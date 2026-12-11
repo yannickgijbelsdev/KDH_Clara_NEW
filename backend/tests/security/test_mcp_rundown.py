@@ -65,3 +65,20 @@ def test_rundown_needs_the_right_and_the_role(client, tokens, db):
     a = _connector(client, tokens, "admin_a", scopes=("read", "rundown"))
     assert _call(client, a, "add_rundown_items", site="site-a", show_id="show-1", items=[{"title": "x", "type": "weather"}])[0]
     assert _call(client, a, "add_rundown_items", site="site-a", show_id="show-1", items=[{"title": "x", "duration": "lang"}])[0]
+
+
+def test_drag_reorder_on_the_show_page_works_for_site_shows(client, tokens, db):
+    from helpers import auth
+    _show(db, team_id="some-other-team")
+    h = auth(tokens["admin_a"], SITE_A)
+    ids = []
+    for title in ("A", "B", "C"):
+        r = client.post("/api/shows/show-1/rundown", json={"type": "talk", "title": title}, headers=h)
+        assert r.status_code == 201, r.text
+        ids.append(r.json()["id"])
+    r = client.put("/api/shows/show-1/rundown/reorder", json={"item_ids": [ids[2], ids[0], ids[1]]}, headers=h)
+    assert r.status_code == 200, r.text
+    assert [i["title"] for i in r.json()] == ["C", "A", "B"]
+    # Someone from another site can't reorder it.
+    r = client.put("/api/shows/show-1/rundown/reorder", json={"item_ids": ids}, headers=auth(tokens["admin_a"], "site-b"))
+    assert r.status_code in (403, 404)
