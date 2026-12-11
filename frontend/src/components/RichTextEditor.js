@@ -52,6 +52,9 @@ const RichTextEditor = ({
   const editorRef = useRef(null);
   const dark = useIsDark();
   const tt = tinyTheme(dark);
+  const ui = dark
+    ? { bg: '#161a22', bar: '#1b2029', field: '#11151c', line: '#2a3140', text: '#c8cfdb', strong: '#f1f4f9', muted: '#8b95a7', hover: 'rgba(255,255,255,0.07)' }
+    : { bg: '#ffffff', bar: '#fafafa', field: '#ffffff', line: '#e4e4e7', text: '#3f3f46', strong: '#18181b', muted: '#71717a', hover: '#f4f4f5' };
   const [uploadProgress, setUploadProgress] = useState(0);
   const [isUploading, setIsUploading] = useState(false);
   const [uploadFileName, setUploadFileName] = useState('');
@@ -480,83 +483,120 @@ const RichTextEditor = ({
           }
         }}
       />
+      {/* Frame, bars and dialogs follow the light / dark theme (the skin alone
+          doesn't: these colours win over it). */}
       <style>{`
         .rich-text-editor-wrapper .tox-tinymce {
           border-radius: 8px !important;
-          border: 1px solid #e4e4e7 !important;
-          background-color: #ffffff !important;
+          border: 1px solid ${ui.line} !important;
+          background-color: ${ui.bg} !important;
         }
         .rich-text-editor-wrapper .tox .tox-edit-area::before {
           border: none !important;
         }
+        .rich-text-editor-wrapper .tox .tox-editor-header,
+        .rich-text-editor-wrapper .tox .tox-toolbar-overlord,
+        .rich-text-editor-wrapper .tox .tox-toolbar,
+        .rich-text-editor-wrapper .tox .tox-toolbar__overflow,
         .rich-text-editor-wrapper .tox .tox-toolbar__primary {
-          background-color: #fafafa !important;
-          border-bottom: 1px solid #e4e4e7 !important;
+          background: ${ui.bar} !important;
+          box-shadow: none !important;
+        }
+        .rich-text-editor-wrapper .tox .tox-toolbar__primary {
+          border-bottom: 1px solid ${ui.line} !important;
         }
         .rich-text-editor-wrapper .tox .tox-menubar {
-          background-color: #fafafa !important;
-          border-bottom: 1px solid #e4e4e7 !important;
+          background: ${ui.bar} !important;
+          border-bottom: 1px solid ${ui.line} !important;
         }
-        .rich-text-editor-wrapper .tox .tox-mbtn {
-          color: #3f3f46 !important;
+        .rich-text-editor-wrapper .tox .tox-mbtn,
+        .rich-text-editor-wrapper .tox .tox-tbtn,
+        .rich-text-editor-wrapper .tox .tox-split-button {
+          background: transparent !important;
+          color: ${ui.text} !important;
         }
-        .rich-text-editor-wrapper .tox .tox-mbtn:hover {
-          background-color: #f4f4f5 !important;
+        .rich-text-editor-wrapper .tox .tox-tbtn svg,
+        .rich-text-editor-wrapper .tox .tox-split-button svg { fill: ${ui.text} !important; }
+        .rich-text-editor-wrapper .tox .tox-tbtn--select,
+        .rich-text-editor-wrapper .tox .tox-tbtn__select-label { color: ${ui.text} !important; }
+        .rich-text-editor-wrapper .tox .tox-mbtn:hover:not(:disabled),
+        .rich-text-editor-wrapper .tox .tox-tbtn:hover:not(.tox-tbtn--disabled),
+        .rich-text-editor-wrapper .tox .tox-split-button:hover,
+        .rich-text-editor-wrapper .tox .tox-mbtn--active,
+        .rich-text-editor-wrapper .tox .tox-tbtn--enabled {
+          background-color: ${ui.hover} !important;
+          color: ${ui.strong} !important;
         }
-        .rich-text-editor-wrapper .tox .tox-tbtn {
-          color: #3f3f46 !important;
-        }
-        .rich-text-editor-wrapper .tox .tox-tbtn:hover {
-          background-color: #f4f4f5 !important;
-        }
+        .rich-text-editor-wrapper .tox .tox-tbtn--disabled,
+        .rich-text-editor-wrapper .tox .tox-mbtn:disabled { opacity: .45 !important; }
+        .rich-text-editor-wrapper .tox .tox-toolbar__group { border-color: ${ui.line} !important; }
         .rich-text-editor-wrapper .tox .tox-statusbar {
-          background-color: #fafafa !important;
-          border-top: 1px solid #e4e4e7 !important;
-          color: #71717a !important;
+          background-color: ${ui.bar} !important;
+          border-top: 1px solid ${ui.line} !important;
+          color: ${ui.muted} !important;
         }
-        .rich-text-editor-wrapper .tox .tox-statusbar__text-container {
-          color: #71717a !important;
-        }
-        /* Style the link dialog */
+        .rich-text-editor-wrapper .tox .tox-statusbar__text-container,
+        .rich-text-editor-wrapper .tox .tox-statusbar a,
+        .rich-text-editor-wrapper .tox .tox-statusbar__wordcount { color: ${ui.muted} !important; }
+        .rich-text-editor-wrapper .tox .tox-statusbar__resize-handle svg { fill: ${ui.muted} !important; }
+        .rich-text-editor-wrapper .tox .tox-edit-area__iframe { background-color: ${ui.bg} !important; }
+        /* Dialogs and drop-down menus (rendered outside the wrapper) */
         .tox .tox-dialog {
-          background-color: #ffffff !important;
-          border: 1px solid #e4e4e7 !important;
+          background-color: ${ui.bg} !important;
+          border: 1px solid ${ui.line} !important;
         }
         .tox .tox-dialog__header {
-          background-color: #ffffff !important;
-          border-bottom: 1px solid #e4e4e7 !important;
-          color: #18181b !important;
+          background-color: ${ui.bg} !important;
+          border-bottom: 1px solid ${ui.line} !important;
+          color: ${ui.strong} !important;
         }
+        .tox .tox-dialog__title { color: ${ui.strong} !important; }
         .tox .tox-dialog__body, .tox .tox-dialog__body-content {
-          background-color: #ffffff !important;
-          color: #3f3f46 !important;
+          background-color: ${ui.bg} !important;
+          color: ${ui.text} !important;
         }
         .tox .tox-dialog__footer {
-          background-color: #fafafa !important;
-          border-top: 1px solid #e4e4e7 !important;
+          background-color: ${ui.bar} !important;
+          border-top: 1px solid ${ui.line} !important;
         }
-        .tox .tox-textfield, .tox .tox-listboxfield .tox-listbox--select, .tox .tox-textarea {
-          background-color: #ffffff !important;
-          border-color: #e4e4e7 !important;
-          color: #18181b !important;
+        .tox .tox-dialog__body-nav-item { color: ${ui.muted} !important; }
+        .tox .tox-dialog__body-nav-item--active { color: ${ui.strong} !important; border-bottom-color: ${ui.strong} !important; }
+        .tox .tox-textfield, .tox .tox-listboxfield .tox-listbox--select, .tox .tox-textarea, .tox .tox-selectfield select {
+          background-color: ${ui.field} !important;
+          border-color: ${ui.line} !important;
+          color: ${ui.strong} !important;
         }
-        .tox .tox-label {
-          color: #52525b !important;
-        }
+        .tox .tox-label, .tox .tox-toolbar-label, .tox .tox-form__group { color: ${ui.text} !important; }
         .tox .tox-button--secondary {
-          background-color: #f4f4f5 !important;
-          border-color: #e4e4e7 !important;
-          color: #3f3f46 !important;
+          background-color: ${ui.hover} !important;
+          border-color: ${ui.line} !important;
+          color: ${ui.text} !important;
         }
-        .tox .tox-button {
+        .tox .tox-button--naked, .tox .tox-button--icon {
+          background-color: transparent !important;
+          border-color: transparent !important;
+          color: ${ui.muted} !important;
+        }
+        .tox .tox-button:not(.tox-button--secondary):not(.tox-button--naked):not(.tox-button--icon) {
           background-color: #7380b6 !important;
           border-color: #7380b6 !important;
           color: white !important;
         }
-        .tox .tox-button:hover {
+        .tox .tox-button:not(.tox-button--secondary):not(.tox-button--naked):not(.tox-button--icon):hover {
           background-color: #5f6ca3 !important;
           border-color: #5f6ca3 !important;
         }
+        .tox .tox-menu, .tox .tox-collection--list, .tox .tox-collection--grid, .tox .tox-pop__dialog {
+          background-color: ${ui.bg} !important;
+          border-color: ${ui.line} !important;
+        }
+        .tox .tox-collection__item { color: ${ui.text} !important; }
+        .tox .tox-collection__item--active, .tox .tox-collection__item:hover {
+          background-color: ${ui.hover} !important;
+          color: ${ui.strong} !important;
+        }
+        .tox .tox-collection__item-accessory, .tox .tox-collection__group-heading { color: ${ui.muted} !important; }
+        .tox .tox-collection__item svg, .tox .tox-collection__item-icon svg, .tox .tox-collection__item-caret svg { fill: currentColor !important; }
       `}</style>
       {/* Global TinyMCE z-index fix for dialogs/dropdowns */}
       <style>{`
