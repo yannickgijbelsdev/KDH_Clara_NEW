@@ -165,6 +165,28 @@ async def refresh_live_show_cache(team_id: str = None) -> dict:
                     {"name": show_title},
                     {"_id": 0, "rds_station": 1}
                 )
+            if not show_title_doc:
+                # Fallback: a single episode renamed (e.g. from the rundown)
+                # no longer matches its template by name. Use the template of
+                # its recurring series (parent show or sibling occurrences).
+                parent_id = show.get("parent_show_id") or show_id
+                if parent_id:
+                    async for other in db.shows.find(
+                        {"$or": [{"id": parent_id}, {"parent_show_id": parent_id}]},
+                        {"_id": 0, "title": 1},
+                    ).limit(500):
+                        other_title = other.get("title")
+                        if not other_title or other_title == show_title:
+                            continue
+                        show_title_doc = await db.show_titles.find_one(
+                            {"name": other_title, "$or": [{"team_id": show_team_id}, {"main_site_id": show_team_id}]},
+                            {"_id": 0, "rds_station": 1}
+                        ) or await db.show_titles.find_one(
+                            {"name": other_title},
+                            {"_id": 0, "rds_station": 1}
+                        )
+                        if show_title_doc:
+                            break
             rds_station = show_title_doc.get("rds_station", "none") if show_title_doc else "none"
             
             # Skip shows not assigned to any station
