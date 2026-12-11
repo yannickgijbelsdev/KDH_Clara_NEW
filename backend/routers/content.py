@@ -2301,6 +2301,9 @@ def _content_has_image(item: dict) -> bool:
         return True
     if item.get("external_featured_image") or item.get("imported_image_url"):
         return True
+    # A looping video or an animation (countdown / HTML scene) is the cover too.
+    if (item.get("featured_video") or {}).get("url") or (item.get("image_animation") or {}).get("kind"):
+        return True
     return False
 
 

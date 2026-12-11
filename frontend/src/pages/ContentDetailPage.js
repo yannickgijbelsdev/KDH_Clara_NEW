@@ -821,6 +821,8 @@ const ContentDetailPage = () => {
     const fi = content?.featured_image;
     if (fi && (fi.s3_url || fi.url || fi.file_storage_key)) return true;
     if (content?.external_featured_image || content?.imported_image_url) return true;
+    // A looping video or an animation (countdown / scene) counts as the cover.
+    if (content?.featured_video?.url || content?.image_animation?.kind) return true;
     if (Object.values(featuredImages || {}).some((img) => img && (img.s3_url || img.file_storage_key))) return true;
     return false;
   })();

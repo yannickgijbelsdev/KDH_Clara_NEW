@@ -88,3 +88,10 @@ def test_flip_clock_and_looping_video(client, tokens, db):
     assert r.status_code in (400, 503)
     r = client.post("/api/content/art-1/featured-video", files={"file": ("x.png", b"\x89PNG....", "image/png")}, headers=h)
     assert r.status_code == 400
+
+
+def test_animation_or_video_counts_as_cover_for_publishing():
+    from routers.content import _content_has_image
+    assert not _content_has_image({"id": "x"})
+    assert _content_has_image({"id": "x", "featured_video": {"url": "https://cdn.example/a.mp4"}})
+    assert _content_has_image({"id": "x", "image_animation": {"kind": "countdown"}})
