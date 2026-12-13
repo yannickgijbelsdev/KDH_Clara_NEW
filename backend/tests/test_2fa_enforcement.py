@@ -164,56 +164,6 @@ class Test2FASkip:
                 "Error should mention max skips reached"
 
 
-class Test2FAEmailBackupCodes:
-    """Test /api/auth/2fa/email-backup-codes endpoint"""
-    
-    @pytest.fixture
-    def admin_token(self):
-        """Get admin token"""
-        response = requests.post(f"{BASE_URL}/api/auth/login", json={
-            "email": ADMIN_EMAIL,
-            "password": ADMIN_PASSWORD
-        })
-        if response.status_code == 200:
-            data = response.json()
-            if data.get("requires_2fa"):
-                pytest.skip("Admin requires 2FA code")
-            return data.get("token")
-        pytest.skip(f"Login failed: {response.text}")
-    
-    def test_email_backup_codes_endpoint_exists(self, admin_token):
-        """POST /api/auth/2fa/email-backup-codes should exist"""
-        if not admin_token:
-            pytest.skip("No token available")
-        
-        # Test with sample backup codes
-        response = requests.post(f"{BASE_URL}/api/auth/2fa/email-backup-codes", 
-            headers={"Authorization": f"Bearer {admin_token}"},
-            json={"codes": ["ABC123", "DEF456", "GHI789"]}
-        )
-        
-        # Should return 200 (success), 400 (no codes), 500 (SMTP error), or 503 (not configured)
-        assert response.status_code in [200, 400, 500, 503], \
-            f"Unexpected status: {response.status_code}, body: {response.text}"
-        
-        if response.status_code == 503:
-            data = response.json()
-            assert "not configured" in data.get("detail", "").lower(), \
-                "503 should indicate email service not configured"
-    
-    def test_email_backup_codes_requires_codes(self, admin_token):
-        """POST /api/auth/2fa/email-backup-codes should require codes"""
-        if not admin_token:
-            pytest.skip("No token available")
-        
-        response = requests.post(f"{BASE_URL}/api/auth/2fa/email-backup-codes", 
-            headers={"Authorization": f"Bearer {admin_token}"},
-            json={"codes": []}
-        )
-        
-        assert response.status_code == 400, f"Empty codes should return 400, got {response.status_code}"
-
-
 class TestMainSiteRequire2FA:
     """Test main site require_2fa field in CRUD operations"""
     

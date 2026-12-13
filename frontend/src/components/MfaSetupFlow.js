@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import axios from 'axios';
 import { toast } from 'sonner';
-import { Check, Copy, Download, KeyRound, Loader2, Mail, ShieldCheck, Smartphone, LogOut } from 'lucide-react';
+import { Check, Copy, Download, KeyRound, Loader2, ShieldCheck, Smartphone, LogOut } from 'lucide-react';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from './ui/dialog';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
@@ -113,7 +113,6 @@ export default function MfaSetupFlow({ open, onOpenChange, onDone, mandatory = f
 
   const codes = setup?.backup_codes || [];
   const copyKey = () => { navigator.clipboard.writeText(setup?.secret || ''); setCopied(true); setTimeout(() => setCopied(false), 1500); };
-  const copyAll = () => { navigator.clipboard.writeText(codes.join('\n')); setSaved(true); toast.success('Backup codes copied'); };
   const download = () => {
     const text = `Clara: 2FA backup codes\nCreated ${new Date().toLocaleString('en-GB')}\n\n${codes.map((c, i) => `${i + 1}. ${c}`).join('\n')}\n\nEach code works once. Keep them somewhere safe.`;
     const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
@@ -122,16 +121,6 @@ export default function MfaSetupFlow({ open, onOpenChange, onDone, mandatory = f
     URL.revokeObjectURL(url);
     setSaved(true);
   };
-  const email = async () => {
-    try {
-      await axios.post(`${API}/auth/2fa/email-backup-codes`, { codes });
-      setSaved(true);
-      toast.success('Backup codes sent to your email');
-    } catch (e) {
-      toast.error(e.response?.data?.detail || 'Could not send the email');
-    }
-  };
-
   const finish = () => { onDone?.(); onOpenChange?.(false); };
   const block = (e) => { if (mandatory || step === 3) e.preventDefault(); };
 
@@ -255,14 +244,13 @@ export default function MfaSetupFlow({ open, onOpenChange, onDone, mandatory = f
                 ))}
               </div>
               <p className="mt-2 text-[11px] text-zinc-400">Each code works once.</p>
-              <div className="mt-3 grid grid-cols-3 gap-2">
-                <button type="button" onClick={copyAll} className="h-10 rounded-full border border-zinc-200 text-sm text-zinc-700 hover:bg-zinc-50 inline-flex items-center justify-center gap-1.5" data-testid="copy-all-codes-btn"><Copy className="w-4 h-4" /> Copy</button>
-                <button type="button" onClick={download} className="h-10 rounded-full border border-zinc-200 text-sm text-zinc-700 hover:bg-zinc-50 inline-flex items-center justify-center gap-1.5" data-testid="download-codes-btn"><Download className="w-4 h-4" /> Save</button>
-                <button type="button" onClick={email} className="h-10 rounded-full border border-zinc-200 text-sm text-zinc-700 hover:bg-zinc-50 inline-flex items-center justify-center gap-1.5" data-testid="email-codes-btn"><Mail className="w-4 h-4" /> Email</button>
-              </div>
+              <button type="button" onClick={download} data-testid="download-codes-btn"
+                className={`mt-3 w-full h-11 rounded-full border text-sm font-medium inline-flex items-center justify-center gap-2 ${saved ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-zinc-200 text-zinc-800 hover:bg-zinc-50'}`}>
+                {saved ? <Check className="w-4 h-4" /> : <Download className="w-4 h-4" />} {saved ? 'Downloaded' : 'Download the backup codes'}
+              </button>
               <button type="button" onClick={finish} disabled={!saved} data-testid="2fa-setup-done-btn"
                 className="mt-5 w-full h-12 rounded-full bg-[#7380b6] hover:bg-[#5f6ca3] text-white text-sm font-semibold disabled:opacity-50">
-                {saved ? 'Done' : 'Copy, save or email the codes first'}
+                {saved ? 'Done' : 'Download the codes first'}
               </button>
             </div>
           )}

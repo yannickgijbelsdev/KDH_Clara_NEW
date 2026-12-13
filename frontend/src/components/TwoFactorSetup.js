@@ -315,7 +315,6 @@ const TwoFactorSetup = ({ user, onUpdate }) => {
                     {backupCodes.map((code, i) => (
                       <button
                         key={i}
-                        onClick={() => copyCode(code, i)}
                         className="bg-zinc-100 hover:bg-zinc-200 rounded px-3 py-2 font-mono text-sm text-zinc-900 flex items-center justify-between transition-colors"
                       >
                         {code}
@@ -327,17 +326,9 @@ const TwoFactorSetup = ({ user, onUpdate }) => {
                       </button>
                     ))}
                   </div>
-                  <div className="grid grid-cols-3 gap-2 mt-2">
-                    <Button variant="outline" onClick={copyAllCodes} className="gap-2">
-                      Copy
-                    </Button>
-                    <Button variant="outline" onClick={downloadCodes} className="gap-2">
-                      Download
-                    </Button>
-                    <Button variant="outline" onClick={emailCodes} disabled={emailing} className="gap-2">
-                      {emailing ? '...' : 'Email'}
-                    </Button>
-                  </div>
+                  <Button variant="outline" onClick={downloadCodes} className="w-full mt-2 gap-2">
+                    Download
+                  </Button>
                 </div>
               </>
             )}
