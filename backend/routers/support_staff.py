@@ -33,6 +33,74 @@ async def require_staff(current_user: dict = Depends(get_current_user)) -> dict:
     return current_user
 
 
+# ── Accounts: reset someone's two-factor authentication ───────────────────
+# For people who lost their phone or authenticator app. The reset signs them
+# out everywhere; at their next login Clara makes them set 2FA up again.
+
+class MfaResetRequest(BaseModel):
+    reason: str = Field(..., min_length=3, max_length=300)
+
+
+def _account(u: dict) -> dict:
+    return {
+        "id": u["id"], "name": u.get("name"), "email": u.get("email"), "avatar": avatar_url_of(u),
+        "mfa_enabled": bool(u.get("totp_enabled")), "mfa_enabled_at": u.get("totp_enabled_at"),
+        "mfa_reset_at": (u.get("mfa_reset") or {}).get("at"),
+        "is_support_staff": bool(u.get("is_support_staff")), "is_blocked": bool(u.get("is_blocked")),
+    }
+
+
+@support_staff_router.get("/users")
+async def find_accounts(q: str = "", current_user: dict = Depends(require_staff)):
+    import re
+    q = (q or "").strip()[:100]
+    if len(q) < 2:
+        return {"users": []}
+    rx = {"$regex": re.escape(q), "$options": "i"}
+    fields = {"_id": 0, "id": 1, "name": 1, "email": 1, "avatar": 1, "totp_enabled": 1, "totp_enabled_at": 1,
+              "mfa_reset": 1, "is_support_staff": 1, "is_blocked": 1}
+    users = await db.users.find({"$or": [{"name": rx}, {"email": rx}]}, fields).sort("name", 1).to_list(20)
+    return {"users": [_account(u) for u in users]}
+
+
+@support_staff_router.post("/users/{user_id}/reset-mfa")
+async def reset_mfa(user_id: str, body: MfaResetRequest, request: Request, current_user: dict = Depends(require_staff)):
+    from services.audit import get_client_ip, log_action
+    if user_id == current_user["id"]:
+        raise HTTPException(status_code=400, detail="You can't reset your own two-factor authentication. Ask a colleague.")
+    target = await db.users.find_one({"id": user_id}, {"_id": 0, "id": 1, "name": 1, "email": 1, "is_support_staff": 1,
+                                                        "is_system_admin": 1, "is_primary_network_admin": 1})
+    if not target:
+        raise HTTPException(status_code=404, detail="User not found")
+    boss = current_user.get("is_system_admin") or current_user.get("is_primary_network_admin")
+    if (target.get("is_support_staff") or target.get("is_system_admin") or target.get("is_primary_network_admin")) and not boss:
+        raise HTTPException(status_code=403, detail="Only a system admin can reset 2FA for Koodh Support Staff or system admins.")
+    now = _now()
+    await db.users.update_one({"id": user_id}, {
+        "$set": {"totp_enabled": False, "mfa_reset": {"at": now, "by_id": current_user["id"],
+                                                       "by_name": current_user.get("name"), "reason": body.reason.strip()}},
+        "$unset": {"totp_secret": "", "totp_secret_pending": "", "backup_codes_hashed": "", "backup_codes_pending": "",
+                   "totp_enabled_at": "", "totp_last_step": "", "totp_skip_count": ""},
+    })
+    # Signed out everywhere: the next login asks for a new 2FA setup.
+    ended = await db.sessions.update_many({"user_id": user_id, "active": True},
+                                          {"$set": {"active": False, "ended_at": now, "terminated_by": current_user["id"]}})
+    ip = get_client_ip(request)
+    await log_action(
+        action="2FA reset by Koodh Support", category="auth", user_id=current_user["id"],
+        user_name=current_user.get("name"), user_email=current_user.get("email"), ip_address=ip,
+        target_type="user", target_id=user_id, target_name=target.get("email"),
+        details={"reason": body.reason.strip(), "sessions_ended": ended.modified_count},
+    )
+    try:
+        await notify([user_id], "security", "Your two-factor authentication was reset",
+                     f"{current_user.get('name') or 'Koodh Support'} reset it. Set it up again when you sign in.")
+    except Exception:
+        pass
+    return {"reset": True, "user": _account({**target, "totp_enabled": False, "mfa_reset": {"at": now}}),
+            "sessions_ended": ended.modified_count}
+
+
 # ── The queue ───────────────────────────────────────────────────────────
 
 OPEN_STATUSES = ["open", "searching"]

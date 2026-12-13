@@ -2,11 +2,11 @@ import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import { toast } from 'sonner';
-import { Loader2 } from 'lucide-react';
+import { Loader2, Search, ShieldCheck, ShieldOff, RotateCcw } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover';
 import { Switch } from '../ui/switch';
 import { getAvatarUrl } from '../../utils/avatar';
-import { confirmAction } from '../../lib/dialogs';
+import { confirmAction, promptText } from '../../lib/dialogs';
 import { timeAgo, useInbox } from '../../lib/inbox';
 import { OPEN_SUPPORT_QUEUE, refreshSupportQueue, setQueueSignedIn, useSupportQueue } from '../../lib/supportQueue';
 
@@ -134,6 +134,91 @@ function Announce({ onSent }) {
 }
 
 /** The Koodh button above the avatar, for Koodh Support Staff only. */
+/** Find any account and reset its two-factor authentication (lost phone,
+ *  new phone without a transfer). The person is signed out and sets 2FA up
+ *  again at their next login. */
+function Accounts() {
+  const [q, setQ] = useState('');
+  const [list, setList] = useState([]);
+  const [busy, setBusy] = useState(false);
+  const [resetting, setResetting] = useState(null);
+
+  useEffect(() => {
+    if (q.trim().length < 2) { setList([]); return undefined; }
+    setBusy(true);
+    const t = setTimeout(() => {
+      axios.get(`${API}/support-staff/users`, { params: { q: q.trim() } })
+        .then(({ data }) => setList(data.users || []))
+        .catch(() => setList([]))
+        .finally(() => setBusy(false));
+    }, 250);
+    return () => clearTimeout(t);
+  }, [q]);
+
+  const reset = async (u) => {
+    const reason = await promptText({
+      title: `Reset 2FA for ${u.name || u.email}?`,
+      description: `${u.name || 'They'} will be signed out everywhere and must set up two-factor authentication again at the next login. Only do this after checking it's really them. Write down why (e.g. the ticket).`,
+      placeholder: 'Reason, e.g. lost phone, ticket #123',
+      confirmLabel: 'Reset 2FA',
+      tone: 'danger',
+    });
+    if (reason == null) return;
+    if (reason.trim().length < 3) { toast.error('Add a short reason'); return; }
+    setResetting(u.id);
+    try {
+      const { data } = await axios.post(`${API}/support-staff/users/${u.id}/reset-mfa`, { reason: reason.trim() });
+      setList((l) => l.map((x) => (x.id === u.id ? { ...x, ...data.user } : x)));
+      toast.success(`2FA reset for ${u.name || u.email}. They set it up again at the next login.`);
+    } catch (e) {
+      toast.error(e.response?.data?.detail || 'Could not reset 2FA');
+    } finally {
+      setResetting(null);
+    }
+  };
+
+  return (
+    <div data-testid="support-accounts">
+      <div className="relative">
+        <Search className="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+        <input
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          placeholder="Search a name or email"
+          className="w-full h-10 pl-10 pr-4 rounded-full border border-zinc-200 bg-white text-sm text-zinc-900 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-[#004cb4]/25"
+          data-testid="support-accounts-search"
+          autoFocus
+        />
+      </div>
+      <div className="mt-3 space-y-1.5">
+        {busy && <div className="py-6 flex justify-center"><Loader2 className="w-4 h-4 animate-spin text-zinc-400" /></div>}
+        {!busy && q.trim().length >= 2 && list.length === 0 && <p className="py-6 text-center text-xs text-zinc-400">Nobody found</p>}
+        {!busy && q.trim().length < 2 && <p className="py-4 text-center text-xs text-zinc-400">Type at least 2 letters to find someone.</p>}
+        {!busy && list.map((u) => (
+          <div key={u.id} className="flex items-center gap-3 rounded-2xl bg-zinc-50 px-3 py-2.5" data-testid={`account-${u.id}`}>
+            <img src={getAvatarUrl(u)} alt="" className="w-8 h-8 rounded-full object-cover shrink-0" />
+            <div className="flex-1 min-w-0">
+              <p className="text-sm font-medium text-zinc-900 truncate">{u.name || u.email}</p>
+              <p className="text-[11px] text-zinc-500 truncate">{u.email}</p>
+              <span className={`mt-1 inline-flex items-center gap-1 text-[10px] font-medium rounded-full px-2 py-0.5 ${u.mfa_enabled ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
+                {u.mfa_enabled ? <ShieldCheck className="w-3 h-3" /> : <ShieldOff className="w-3 h-3" />}
+                {u.mfa_enabled ? '2FA on' : u.mfa_reset_at ? `Reset ${timeAgo(u.mfa_reset_at)}: waiting for setup` : '2FA not set up'}
+              </span>
+            </div>
+            {u.mfa_enabled && (
+              <button type="button" onClick={() => reset(u)} disabled={resetting === u.id}
+                className="shrink-0 h-8 px-3 rounded-full border border-zinc-200 bg-white text-xs font-medium text-zinc-700 hover:text-red-600 hover:border-red-200 inline-flex items-center gap-1.5 disabled:opacity-50"
+                data-testid={`reset-mfa-${u.id}`}>
+                {resetting === u.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RotateCcw className="w-3.5 h-3.5" />} Reset 2FA
+              </button>
+            )}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export default function SupportQueueButton() {
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
@@ -197,7 +282,7 @@ export default function SupportQueueButton() {
         </div>
         <div className="px-5">
           <div className="flex p-1 rounded-full bg-zinc-100">
-            {[['queue', 'Queue'], ['announce', 'Announce']].map(([id, label]) => (
+            {[['queue', 'Queue'], ['accounts', 'Accounts'], ['announce', 'Announce']].map(([id, label]) => (
               <button key={id} type="button" onClick={() => setTab(id)} className={`flex-1 h-8 rounded-full text-[13px] font-medium inline-flex items-center justify-center gap-1.5 ${tab === id ? 'bg-white text-zinc-900 shadow-sm' : 'text-zinc-500 hover:text-zinc-900'}`} data-testid={`queue-tab-${id}`}>
                 {label}
               </button>
@@ -238,6 +323,8 @@ export default function SupportQueueButton() {
                 </>
               )}
             </>
+          ) : tab === 'accounts' ? (
+            <Accounts />
           ) : (
             <Announce />
           )}

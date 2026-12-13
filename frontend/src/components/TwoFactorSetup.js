@@ -13,6 +13,7 @@ import {
 } from './ui/dialog';
 import { toast } from 'sonner';
 import { Shield, ShieldCheck, Check, Loader2 } from 'lucide-react';
+import MfaSetupFlow from './MfaSetupFlow';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -54,17 +55,8 @@ const TwoFactorSetup = ({ user, onUpdate }) => {
     }
   };
 
-  const startSetup = async () => {
-    try {
-      const response = await axios.post(`${API}/auth/2fa/setup`);
-      setSetupData(response.data);
-      setBackupCodes(response.data.backup_codes);
-      setSetupStep(1);
-      setSetupDialogOpen(true);
-    } catch (error) {
-      toast.error('Could not start 2FA setup');
-    }
-  };
+  const [flowOpen, setFlowOpen] = useState(false);
+  const startSetup = () => setFlowOpen(true);
 
   const verifySetup = async () => {
     setVerifying(true);
@@ -220,119 +212,11 @@ const TwoFactorSetup = ({ user, onUpdate }) => {
         </div>
       )}
 
-      {/* Setup Dialog */}
-      <Dialog open={setupDialogOpen} onOpenChange={setSetupDialogOpen}>
-        <DialogContent className="bg-white border-zinc-200 max-w-md">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              Setup 2FA
-            </DialogTitle>
-            <DialogDescription>
-              {setupStep === 1 && 'Scan the QR code with your authenticator app'}
-              {setupStep === 2 && 'Enter the code from your authenticator app'}
-              {setupStep === 3 && 'Save these backup codes in a safe place'}
-            </DialogDescription>
-          </DialogHeader>
-
-          {setupStep === 1 && setupData && (
-            <div className="space-y-4">
-              <div className="bg-white p-4 rounded-lg mx-auto w-fit">
-                <img 
-                  src={`data:image/png;base64,${setupData.qr_code}`} 
-                  alt="2FA QR Code"
-                  className="w-48 h-48"
-                />
-              </div>
-              <p className="text-sm text-zinc-400 text-center">
-                Use Google Authenticator, Authy, or another TOTP app
-              </p>
-              <div className="bg-zinc-100 rounded-lg p-3">
-                <p className="text-xs text-zinc-500 mb-1">Or enter this code manually:</p>
-                <code className="text-sm text-zinc-900 font-mono break-all">{setupData.secret}</code>
-              </div>
-              <Button onClick={() => setSetupStep(2)} className="w-full">
-                Next
-              </Button>
-            </div>
-          )}
-
-          {setupStep === 2 && (
-            <div className="space-y-4">
-              <div className="space-y-2">
-                <Label>Verification code</Label>
-                <Input
-                  type="text"
-                  inputMode="numeric"
-                  maxLength={6}
-                  value={verifyCode}
-                  onChange={(e) => setVerifyCode(e.target.value.replace(/\D/g, ''))}
-                  placeholder="000000"
-                  className="text-center text-2xl tracking-[0.5em] font-mono"
-                  autoFocus
-                />
-              </div>
-              <div className="flex gap-2">
-                <Button variant="outline" onClick={() => setSetupStep(1)} className="flex-1">
-                  Back
-                </Button>
-                <Button 
-                  onClick={verifySetup} 
-                  disabled={verifyCode.length !== 6 || verifying}
-                  className="flex-1"
-                >
-                  {verifying ? 'Verifying...' : 'Verify'}
-                </Button>
-              </div>
-            </div>
-          )}
-
-          {setupStep === 3 && (
-            <div className="space-y-4">
-              <div className="bg-amber-500/10 border border-amber-500/30 rounded-lg p-3">
-                <p className="text-amber-700 text-sm flex items-center gap-2">
-                  Store these codes safely! You can use them if you lose access to your authenticator.
-                </p>
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                {backupCodes.map((code, i) => (
-                  <button
-                    key={i}
-                    onClick={() => copyCode(code, i)}
-                    className="bg-zinc-100 hover:bg-zinc-200 rounded px-3 py-2 font-mono text-sm text-zinc-900 flex items-center justify-between transition-colors"
-                    data-testid={`backup-code-${i}`}
-                  >
-                    {code}
-                    {copiedIndex === i ? (
-                      <Check className="w-4 h-4 text-emerald-500" />
-                    ) : (
-                      null
-                    )}
-                  </button>
-                ))}
-              </div>
-              <div className="grid grid-cols-3 gap-2">
-                <Button variant="outline" onClick={copyAllCodes} className="gap-2" data-testid="copy-all-codes-btn">
-                  Copy
-                </Button>
-                <Button variant="outline" onClick={downloadCodes} className="gap-2" data-testid="download-codes-btn">
-                  Download
-                </Button>
-                <Button variant="outline" onClick={emailCodes} disabled={emailing} className="gap-2" data-testid="email-codes-btn">
-                  {emailing ? '...' : 'Email'}
-                </Button>
-              </div>
-              <Button onClick={() => {
-                setSetupDialogOpen(false);
-                setSetupStep(1);
-                setVerifyCode('');
-                setSetupData(null);
-              }} className="w-full" data-testid="2fa-setup-done-btn">
-                Done
-              </Button>
-            </div>
-          )}
-        </DialogContent>
-      </Dialog>
+      <MfaSetupFlow
+        open={flowOpen}
+        onOpenChange={setFlowOpen}
+        onDone={() => { fetchStatus(); if (onUpdate) onUpdate(); }}
+      />
 
       {/* Disable Dialog */}
       <Dialog open={disableDialogOpen} onOpenChange={setDisableDialogOpen}>
