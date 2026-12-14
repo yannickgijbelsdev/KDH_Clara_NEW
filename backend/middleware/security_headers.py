@@ -25,10 +25,10 @@ _EXTRA_FRAME = os.environ.get("CSP_EXTRA_FRAME", "")
 # Build a CSP that supports React (inline styles), websockets and S3.
 _CSP_POLICY = "; ".join([
     "default-src 'self'",
-    # 'unsafe-inline' for styles is required by many UI libs; we keep it but
-    # add 'unsafe-eval' only in development if needed via env.
+    # 'unsafe-inline' for styles is required by many UI libs. Scripts: the few
+    # backend HTML pages (OAuth pop-ups, print view) use small inline scripts; no eval.
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com",
-    "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdnjs.cloudflare.com",
+    "script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com",
     "font-src 'self' data: https://fonts.gstatic.com https://cdnjs.cloudflare.com",
     f"img-src 'self' data: blob: https: {_EXTRA_IMG}".strip(),
     f"connect-src 'self' https: wss: ws: {_EXTRA_CONNECT}".strip(),
