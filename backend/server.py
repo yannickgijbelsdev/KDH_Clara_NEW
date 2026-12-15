@@ -1413,6 +1413,23 @@ async def startup_db_client():
             )
     except Exception as e:
         logger.warning(f"Could not create/update bootstrap admin: {e}")
+
+    # The primary network admin is Yannick's own account (no longer the shared admkoodh account).
+    # Only when that account exists, so Clara is never left without a primary admin.
+    try:
+        primary_email = (os.environ.get("PRIMARY_ADMIN_EMAIL") or "yannick.gijbels@koodh.com").strip().lower()
+        primary = await db.users.find_one({"email": {"$regex": f"^{re.escape(primary_email)}$", "$options": "i"}}, {"_id": 0, "id": 1})
+        if primary:
+            await db.users.update_one({"id": primary["id"]}, {"$set": {
+                "is_network_admin": True, "is_system_admin": True, "is_primary_network_admin": True, "is_blocked": False}})
+            # everyone else stays network admin where they were, just no longer primary
+            await db.users.update_many({"id": {"$ne": primary["id"]}, "is_primary_network_admin": True},
+                                       {"$unset": {"is_primary_network_admin": ""}})
+            logger.info(f"Primary network admin: {primary_email}")
+        else:
+            logger.warning(f"PRIMARY_ADMIN_EMAIL {primary_email} has no Clara account yet — primary admin unchanged")
+    except Exception as e:
+        logger.warning(f"Could not set the primary network admin: {e}")
     
     # Migrate legacy users without role/team_id (exclude system accounts)
     legacy_users = await db.users.find({
