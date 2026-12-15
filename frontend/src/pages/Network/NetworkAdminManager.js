@@ -64,7 +64,14 @@ export default function NetworkAdminManager({ open, onClose, inline = false }) {
     }
   };
 
+  // With Noxdock, dev mode is chosen per colleague in Noxdock (Koodh Support staff → Accounts)
+  const [devInNoxdock, setDevInNoxdock] = useState(false);
+  useEffect(() => {
+    axios.get(`${API}/api/noxdock/status`).then(({ data }) => setDevInNoxdock(!!data?.enabled)).catch(() => {});
+  }, []);
+
   const toggleDev = async (admin) => {
+    if (devInNoxdock) { toast.info('Dev mode is set per colleague in Noxdock now — Koodh Support staff → Accounts'); return; }
     const enabled = !admin.dev_mode_access;
     setAdmins((cur) => cur.map((a) => (a.id === admin.id ? { ...a, dev_mode_access: enabled } : a)));
     try {
@@ -296,11 +303,11 @@ export default function NetworkAdminManager({ open, onClose, inline = false }) {
                         type="button"
                         onClick={() => toggleDev(admin)}
                         className={`h-8 pl-1.5 pr-3 rounded-full text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${admin.dev_mode_access ? 'bg-orange-100 text-orange-700' : 'bg-zinc-100 text-zinc-500 hover:bg-zinc-200'}`}
-                        title={admin.dev_mode_access ? 'Development mode turns on when they sign in — click to remove' : 'Give development mode (turns on when they sign in)'}
+                        title={devInNoxdock ? 'Set in Noxdock (Koodh Support staff → Accounts)' : admin.dev_mode_access ? 'Development mode turns on when they sign in — click to remove' : 'Give development mode (turns on when they sign in)'}
                         data-testid={`dev-mode-${admin.id}`}
                       >
                         <span className="w-5 h-5 rounded-full bg-white flex items-center justify-center"><KoodhMark className="w-3.5 h-3.5" color="#f97316" /></span>
-                        {admin.dev_mode_access ? 'Dev mode' : 'No dev mode'}
+                        {admin.dev_mode_access ? 'Dev mode' : 'No dev mode'}{devInNoxdock ? ' · Noxdock' : ''}
                       </button>
                     )}
                     {(isPrimary || isNetworkAdmin) && !admin.is_primary_network_admin && admin.id !== user?.id && (

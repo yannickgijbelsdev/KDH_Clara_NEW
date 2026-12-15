@@ -205,6 +205,9 @@ async def set_dev_mode_access(user_id: str, body: StaffFlag, current_user: dict 
     """Who may use development mode (it turns on by itself when they sign in)."""
     if not _is_admin(current_user):
         raise HTTPException(status_code=403, detail="Network admin access required")
+    from services import noxdock as NX
+    if NX.enabled():
+        raise HTTPException(status_code=409, detail="Dev mode is set per colleague in Noxdock now (Koodh Support staff → Accounts)")
     target = await db.users.find_one({"id": user_id}, {"_id": 0, "id": 1, "is_network_admin": 1, "is_system_admin": 1})
     if not target:
         raise HTTPException(status_code=404, detail="User not found")

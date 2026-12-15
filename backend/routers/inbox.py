@@ -93,7 +93,12 @@ async def change_status(body: StatusBody, current_user: dict = Depends(get_curre
         await inbox.set_focus(current_user["id"], body.allow_people, body.allow_kinds, until)
     else:
         await inbox.set_status(current_user["id"], body.status)
-    return await _status_payload(current_user["id"])
+    out = await _status_payload(current_user["id"])
+    # Linked to Koodh Support in Noxdock: the status follows you to Noxdock, Campaigns and VDC
+    from services import noxdock as NX
+    if current_user.get("noxdock_linked") and NX.enabled():
+        NX.report_status_later(current_user.get("email", ""), out["status"], (out.get("focus") or {}).get("until"))
+    return out
 
 
 @inbox_router.get("/summary")

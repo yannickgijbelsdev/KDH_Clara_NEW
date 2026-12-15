@@ -46,6 +46,30 @@ def customer_token(user: dict, site: Optional[dict] = None, page_url: str = "") 
     return jwt.encode(claims, secret, "HS256")
 
 
+def verify_from_noxdock(auth: str, method: str, path: str, body: bytes) -> bool:
+    """A call from Noxdock to Clara (status and dev-mode sync), signed with the same secret."""
+    import re
+    _, secret = config()
+    m = re.fullmatch(r"Noxdock noxdock:(\d{10}):([0-9a-f]{64})", (auth or "").strip())
+    if not secret or not m or abs(time.time() - int(m.group(1))) > 300:
+        return False
+    msg = f"{m.group(1)}\n{method.upper()}\n{path}\n{hashlib.sha256(body).hexdigest()}".encode()
+    return hmac.compare_digest(m.group(2), hmac.new(secret.encode(), msg, hashlib.sha256).hexdigest())
+
+
+def report_status_later(email: str, status: str, focus_until: Optional[str] = None):
+    """A linked Koodh Support account changed its status in Clara: Noxdock passes it on to the other platforms."""
+    import asyncio
+    import logging
+
+    async def run():
+        try:
+            await signed("POST", "/api/integrations/presence", {"email": email, "status": status, "focus_until": focus_until}, timeout=8)
+        except Exception as e:  # noqa: BLE001 — Clara keeps working without Noxdock
+            logging.getLogger("noxdock").warning(f"status to Noxdock failed: {e}")
+    asyncio.get_event_loop().create_task(run())
+
+
 def _sign(method: str, path: str, body: bytes) -> str:
     _, secret = config()
     ts = int(time.time())

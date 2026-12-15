@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import KoodhQueueBar from '../shell/KoodhQueueBar';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
@@ -193,17 +194,30 @@ function WrapUp({ tickets, onClose }) {
   );
 }
 
-/** The bar on top of every page for Koodh Support, while signed in to the queue. */
-/** Once Koodh Support runs on Noxdock, the queue lives there: no staff bar in Clara anymore. */
+/** The bar on top of every page for Koodh Support, while signed in to the queue.
+ *  Once Koodh Support runs on Noxdock, the bar comes from Noxdock — the same bar on Clara, Campaigns, VDC and
+ *  Noxdock — for accounts linked to a Noxdock colleague. */
 export default function SupportQueueBar() {
   const { user } = useAuth();
-  const [onNoxdock, setOnNoxdock] = useState(null);
+  const [nx, setNx] = useState(null);
   useEffect(() => {
-    if (!user?.is_support_staff) return;
-    axios.get(`${process.env.REACT_APP_BACKEND_URL}/api/noxdock/status`).then(({ data }) => setOnNoxdock(!!data.enabled)).catch(() => setOnNoxdock(false));
-  }, [user?.is_support_staff]);
-  if (!user?.is_support_staff || onNoxdock !== false) return null;
+    if (!user) return;
+    axios.get(`${process.env.REACT_APP_BACKEND_URL}/api/noxdock/status`).then(({ data }) => setNx(data)).catch(() => setNx({ enabled: false }));
+  }, [user]);
+  const loadBar = useCallback(() => axios.get(`${process.env.REACT_APP_BACKEND_URL}/api/noxdock/queue`).then(({ data }) => data), []);
+  if (!user || nx === null) return null;
+  if (nx.enabled) {
+    if (!nx.linked) return null;
+    return <KoodhQueueBar load={loadBar} open={openNoxdock} />;
+  }
+  if (!user.is_support_staff) return null;
   return <SupportQueueBarInner />;
+}
+
+/** Noxdock opens in its own tab (only reachable over KOODH AUTH VPN). */
+export function openNoxdock(path, base) {
+  const url = (base || 'https://noxdock.com').replace(/\/$/, '');
+  window.open(`${url}${path}`, 'noxdock', 'noopener');
 }
 
 function SupportQueueBarInner() {

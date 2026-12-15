@@ -73,6 +73,10 @@ export function InboxProvider({ children }) {
           setUnread(msg.unread || 0);
           if (msg.status) setStatusState(msg.status);
           if (msg.away?.count) setAway(msg.away);
+        } else if (msg.type === 'status' && msg.status) {
+          // changed in another tab, or in Noxdock / Campaigns / VDC for a Koodh Support account
+          setStatusState(msg.status);
+          setFocus(msg.focus || null);
         } else if (msg.type === 'mcp') {
           // An AI app is using the Clara connector right now (see McpChatHead).
           window.dispatchEvent(new CustomEvent('clara-mcp-activity', { detail: msg.items || [] }));

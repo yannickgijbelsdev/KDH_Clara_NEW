@@ -40,7 +40,19 @@ async def site_of(request: Request, user: dict) -> Optional[dict]:
 @noxdock_router.get("/status")
 async def status(current_user: dict = Depends(get_current_user)):
     url, _ = NX.config()
-    return {"enabled": NX.enabled(), "widget_url": f"{url}/widget" if NX.enabled() else None}
+    return {"enabled": NX.enabled(), "widget_url": f"{url}/widget" if NX.enabled() else None,
+            "linked": bool(NX.enabled() and current_user.get("noxdock_linked"))}
+
+
+@noxdock_router.get("/queue")
+async def queue_bar(current_user: dict = Depends(get_current_user)):
+    """The Koodh Support Queue bar for an account linked to a Noxdock colleague (from Noxdock, signed)."""
+    if not NX.enabled() or not current_user.get("noxdock_linked"):
+        return {"linked": False}
+    try:
+        return await NX.signed("POST", "/api/integrations/queue", {"email": current_user.get("email", "")}, timeout=8)
+    except Exception:  # noqa: BLE001 — Noxdock not reachable: no bar for now
+        return {"linked": True, "unreachable": True}
 
 
 @noxdock_router.get("/widget-token")
@@ -169,3 +181,53 @@ async def migrate(current_user: dict = Depends(get_current_user)):
     await db.settings.update_one({"_id": "noxdock"}, {"$set": {"migrated_at": datetime.now(timezone.utc).isoformat(), "migrated_by": current_user["id"], "result": out}}, upsert=True)
     logger.info(f"[noxdock] migrated by {current_user.get('email')}: {out}")
     return {"moved": out}
+
+
+# ── Your Noxdock account in Clara: status (with focus) and dev mode follow Noxdock ─────────────
+@noxdock_router.post("/sync")
+async def sync_from_noxdock(request: Request):
+    """Noxdock sends the Koodh Support colleagues linked to a Clara account: their status and dev mode.
+    Signed with NOXDOCK_SECRET; nothing here reports back to Noxdock (no loops)."""
+    import json as _json
+    import re as _re
+    from services import inbox as inbox_svc
+    if not NX.enabled():
+        raise HTTPException(status_code=404, detail="Noxdock is not set up")
+    body = await request.body()
+    if len(body) > 200_000 or not NX.verify_from_noxdock(request.headers.get("authorization", ""), "POST", request.url.path, body):
+        raise HTTPException(status_code=401, detail="Invalid signature")
+    try:
+        data = _json.loads(body or b"{}")
+        rows = list(data.get("staff") or [])[:500]
+    except (ValueError, AttributeError):
+        raise HTTPException(status_code=400, detail="Bad body")
+    seen, applied, skipped = set(), 0, []
+    for row in rows:
+        email = str(row.get("email") or "").strip().lower()
+        if not email or len(email) > 254:
+            continue
+        user = await db.users.find_one({"email": {"$regex": f"^{_re.escape(email)}$", "$options": "i"}, "is_noxdock_support": {"$ne": True}},
+                                       {"_id": 0, "id": 1, "is_network_admin": 1, "is_system_admin": 1})
+        if not user:
+            skipped.append(email)
+            continue
+        if not row.get("linked"):
+            await db.users.update_one({"id": user["id"]}, {"$unset": {"noxdock_linked": ""}, "$set": {"dev_mode_access": False}})
+            continue
+        seen.add(user["id"])
+        # dev mode stays for network admins only, as it always was in Clara
+        dev = bool(row.get("dev_mode")) and bool(user.get("is_network_admin") or user.get("is_system_admin"))
+        await db.users.update_one({"id": user["id"]}, {"$set": {"noxdock_linked": True, "dev_mode_access": dev}})
+        status = row.get("status")
+        if status in inbox_svc.STATUSES:
+            if status == "focus":
+                cur = await inbox_svc.get_focus(user["id"])
+                await inbox_svc.set_focus(user["id"], cur.get("allow_people") or [], cur.get("allow_kinds") or [], row.get("focus_until"))
+            else:
+                await inbox_svc.set_status(user["id"], status)
+        applied += 1
+    if data.get("full"):
+        # linked before, not in the list anymore: no longer linked
+        async for u in db.users.find({"noxdock_linked": True, "id": {"$nin": list(seen)}}, {"_id": 0, "id": 1}):
+            await db.users.update_one({"id": u["id"]}, {"$unset": {"noxdock_linked": ""}, "$set": {"dev_mode_access": False}})
+    return {"ok": True, "applied": applied, "unknown": skipped[:20]}

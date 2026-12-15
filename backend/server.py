@@ -1160,6 +1160,12 @@ async def inbox_websocket(websocket: WebSocket):
             if mcp_new:
                 mcp_cursor = mcp_new[-1]["at"]
                 await websocket.send_json({"type": "mcp", "items": mcp_new})
+            # status changed elsewhere (another tab, or Noxdock/Campaigns/VDC for a linked account)
+            now_status = await inbox_svc.get_status(uid)
+            if now_status != status:
+                status = now_status
+                await websocket.send_json({"type": "status", "status": status,
+                                           "focus": await inbox_svc.get_focus(uid) if status == "focus" else None})
             beats += 1
             if beats % 5 == 0:
                 await heartbeat()

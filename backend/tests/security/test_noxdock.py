@@ -111,3 +111,51 @@ def test_without_noxdock_nothing_changes(client, tokens, monkeypatch):
     assert client.get("/api/noxdock/sso", params={"token": _sso()}, follow_redirects=False).status_code == 404
     r = client.post("/api/support-tickets", json={"subject": "Oud", "description": "Systeem"}, headers=auth(tokens["admin_a"], SITE_A))
     assert r.status_code == 200 and asyncio.run(client.app and __import__("database").db.support_tickets.count_documents({})) == 1
+
+
+# ── status and dev mode follow the Noxdock account ────────────────────────
+def _from_noxdock(client, payload, secret=SECRET):
+    import hashlib
+    import hmac
+    import json as _json
+    body = _json.dumps(payload).encode()
+    ts = int(time.time())
+    msg = f"{ts}\nPOST\n/api/noxdock/sync\n{hashlib.sha256(body).hexdigest()}".encode()
+    sig = hmac.new(secret.encode(), msg, hashlib.sha256).hexdigest()
+    return client.post("/api/noxdock/sync", content=body, headers={"Authorization": f"Noxdock noxdock:{ts}:{sig}", "Content-Type": "application/json"})
+
+
+def test_status_and_dev_mode_come_from_noxdock(client, tokens, db, nx):
+    row = {"email": "NET-ADMIN@example.test", "linked": True, "status": "focus", "focus_until": "2099-01-01T10:00:00+00:00", "dev_mode": True}
+    assert _from_noxdock(client, {"staff": [row]}, secret="wrong").status_code == 401
+    assert client.post("/api/noxdock/sync", json={"staff": [row]}).status_code == 401
+    r = _from_noxdock(client, {"staff": [row, {**row, "email": "admin-a@example.test"}]})
+    assert r.status_code == 200 and r.json()["applied"] == 2
+    h = auth(tokens["network_admin"], SITE_A)
+    me = client.get("/api/auth/me", headers=h).json()
+    assert me["dev_mode_access"] is True
+    st = client.get("/api/inbox/status", headers=h).json()
+    assert st["status"] == "focus" and st["focus"]["until"].startswith("2099")
+    # dev mode stays for network admins only
+    member = asyncio.run(db.users.find_one({"email": "admin-a@example.test"}))
+    assert member["noxdock_linked"] is True and member.get("dev_mode_access") is False
+    # dev mode is no longer set in Clara itself
+    assert client.put("/api/support-staff/members/net-admin/dev-mode", json={"enabled": False}, headers=h).status_code == 409
+    # a status change in Clara goes to Noxdock
+    reported = []
+    NX.report_status_later = lambda email, status, until=None: reported.append((email, status))
+    client.put("/api/inbox/status", json={"status": "dnd"}, headers=h)
+    assert reported and reported[-1][1] == "dnd"
+    # full sync without them: no longer linked, no dev mode
+    assert _from_noxdock(client, {"full": True, "staff": []}).status_code == 200
+    assert client.get("/api/auth/me", headers=h).json()["dev_mode_access"] is False
+
+
+def test_queue_bar_only_for_linked_accounts(client, tokens, nx):
+    h = auth(tokens["network_admin"], SITE_A)
+    assert client.get("/api/noxdock/queue", headers=h).json() == {"linked": False}
+    assert client.get("/api/noxdock/status", headers=h).json()["linked"] is False
+    _from_noxdock(client, {"staff": [{"email": "net-admin@example.test", "linked": True, "status": "online", "dev_mode": False}]})
+    assert client.get("/api/noxdock/status", headers=h).json()["linked"] is True
+    client.get("/api/noxdock/queue", headers=h)
+    assert {"signed": "/api/integrations/queue"} in nx["calls"]

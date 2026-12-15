@@ -143,6 +143,7 @@ PUBLIC_ROUTES = {
     "/api/support-tickets/files/{storage_path:path}",
     "/api/noxdock/files/{file_id}",      # ?auth= access token (same checks); only your own Noxdock ticket files
     "/api/noxdock/sso",                  # signed 60-second hand-over from Noxdock + live grant check
+    "/api/noxdock/sync",                 # status/dev mode from Noxdock, HMAC-signed with NOXDOCK_SECRET
     "/api/xml-imports/agent/list",
     "/api/xml-imports/agent/upload",
     "/api/xml-imports/agent/{import_id}",
