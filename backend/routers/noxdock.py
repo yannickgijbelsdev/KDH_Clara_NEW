@@ -207,7 +207,7 @@ async def sync_from_noxdock(request: Request):
         if not email or len(email) > 254:
             continue
         user = await db.users.find_one({"email": {"$regex": f"^{_re.escape(email)}$", "$options": "i"}, "is_noxdock_support": {"$ne": True}},
-                                       {"_id": 0, "id": 1, "is_network_admin": 1, "is_system_admin": 1})
+                                       {"_id": 0, "id": 1, "is_network_admin": 1, "is_system_admin": 1, "noxdock_avatar_hash": 1})
         if not user:
             skipped.append(email)
             continue
@@ -218,6 +218,8 @@ async def sync_from_noxdock(request: Request):
         # dev mode stays for network admins only, as it always was in Clara
         dev = bool(row.get("dev_mode")) and bool(user.get("is_network_admin") or user.get("is_system_admin"))
         await db.users.update_one({"id": user["id"]}, {"$set": {"noxdock_linked": True, "dev_mode_access": dev}})
+        if (row.get("avatar_hash") or None) != (user.get("noxdock_avatar_hash") or None):
+            photo_later(user["id"], email, row.get("avatar_hash"))
         status = row.get("status")
         if status in inbox_svc.STATUSES:
             if status == "focus":
@@ -231,3 +233,35 @@ async def sync_from_noxdock(request: Request):
         async for u in db.users.find({"noxdock_linked": True, "id": {"$nin": list(seen)}}, {"_id": 0, "id": 1}):
             await db.users.update_one({"id": u["id"]}, {"$unset": {"noxdock_linked": ""}, "$set": {"dev_mode_access": False}})
     return {"ok": True, "applied": applied, "unknown": skipped[:20]}
+
+
+def photo_later(user_id: str, email: str, digest):
+    """The profile photo changed in Noxdock: fetch it and store it as this account's Clara photo (on every site).
+    Older photos stay in storage (nothing is deleted)."""
+    import asyncio
+    asyncio.get_event_loop().create_task(store_photo(user_id, email, digest))
+
+
+async def store_photo(user_id: str, email: str, digest):
+    """Fetch the photo from Noxdock and make it this account's Clara photo."""
+    import base64
+    try:
+        if not digest:
+            await db.users.update_one({"id": user_id, "noxdock_avatar_hash": {"$exists": True}},
+                                      {"$unset": {"avatar": "", "avatar_url": "", "noxdock_avatar_hash": ""}})
+            return
+        got = (await NX.signed("POST", "/api/integrations/avatar", {"email": email, "size": 512}, timeout=20)).get("avatar")
+        if not got:
+            return
+        from services.s3_storage import is_s3_configured, upload_file_to_s3
+        if not is_s3_configured():
+            return
+        data, ctype = base64.b64decode(got["data"]), got["type"]
+        u = await db.users.find_one({"id": user_id}, {"_id": 0, "team_id": 1, "main_site_id": 1}) or {}
+        ext = ".png" if ctype == "image/png" else ".jpg"
+        key = f"avatars/{u.get('team_id') or u.get('main_site_id') or 'shared'}/{user_id}_{uuid.uuid4().hex[:8]}{ext}"
+        res = await upload_file_to_s3(data, key, ctype)
+        avatar = {"file_key": key, "s3_url": res["url"], "filename": f"noxdock{ext}", "mime_type": ctype, "size": len(data)}
+        await db.users.update_one({"id": user_id}, {"$set": {"avatar": avatar, "avatar_url": res["url"], "noxdock_avatar_hash": got.get("hash") or digest}})
+    except Exception as e:  # noqa: BLE001 — the old photo simply stays
+        logging.getLogger("noxdock").warning(f"photo from Noxdock not stored: {e}")

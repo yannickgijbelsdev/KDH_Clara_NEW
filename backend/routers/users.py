@@ -504,6 +504,13 @@ async def _avatar_target(request: Request, user_id: str, current_user: dict) -> 
     return user
 
 
+def _photo_in_noxdock(user: dict):
+    """Koodh Support accounts linked in Noxdock: one photo everywhere, changed in Noxdock."""
+    from services import noxdock as NX
+    if user and user.get("noxdock_linked") and NX.enabled():
+        raise HTTPException(status_code=409, detail="This photo is managed in Noxdock (profile menu → Profile photo) and is the same on every Koodh platform")
+
+
 @users_router.post("/{user_id}/avatar")
 async def upload_avatar(
     user_id: str,
@@ -513,6 +520,7 @@ async def upload_avatar(
 ):
     """Upload a profile photo (your own, or as admin someone else's). One photo per account, on every site."""
     user = await _avatar_target(request, user_id, current_user)
+    _photo_in_noxdock(user)
     
     # Validate file type
     content_type = file.content_type or mimetypes.guess_type(file.filename)[0]
@@ -625,6 +633,7 @@ async def delete_avatar(
 ):
     """Delete avatar for a user (admin only, supports site-specific admin)."""
     user = await _avatar_target(request, user_id, current_user)
+    _photo_in_noxdock(user)
 
     if user.get('avatar'):
         storage_key = user['avatar'].get('file_key', '')

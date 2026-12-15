@@ -159,3 +159,33 @@ def test_queue_bar_only_for_linked_accounts(client, tokens, nx):
     assert client.get("/api/noxdock/status", headers=h).json()["linked"] is True
     client.get("/api/noxdock/queue", headers=h)
     assert {"signed": "/api/integrations/queue"} in nx["calls"]
+
+
+def test_photo_comes_from_noxdock_and_is_not_changed_in_clara(client, tokens, db, nx, monkeypatch):
+    import base64
+    from routers import noxdock as R
+    stored = []
+
+    async def fake_upload(data, key, ctype):
+        stored.append((key, ctype, data))
+        return {"url": f"https://s3.test/{key}"}
+    import services.s3_storage as S3
+    monkeypatch.setattr(S3, "is_s3_configured", lambda: True)
+    monkeypatch.setattr(S3, "upload_file_to_s3", fake_upload)
+
+    async def fake_signed(method, path, payload=None, timeout=20):
+        if path == "/api/integrations/avatar":
+            return {"avatar": {"type": "image/jpeg", "data": base64.b64encode(b"\xff\xd8jpeg").decode(), "hash": "abc123abc123abcd"}}
+        return {}
+    monkeypatch.setattr(NX, "signed", fake_signed)
+    runs = []
+    monkeypatch.setattr(R, "photo_later", lambda uid, email, digest: runs.append((uid, digest)))
+    row = {"email": "net-admin@example.test", "linked": True, "status": "online", "dev_mode": False, "avatar_hash": "abc123abc123abcd"}
+    _from_noxdock(client, {"staff": [row]})
+    assert runs == [("net-admin", "abc123abc123abcd")]
+    asyncio.run(R.store_photo("net-admin", "net-admin@example.test", "abc123abc123abcd"))
+    u = asyncio.run(db.users.find_one({"id": "net-admin"}))
+    assert stored and u["noxdock_avatar_hash"] == "abc123abc123abcd" and u["avatar_url"].startswith("https://s3.test/avatars/")
+    h = auth(tokens["network_admin"], SITE_A)
+    r = client.post("/api/users/net-admin/avatar", files={"file": ("a.png", b"x", "image/png")}, headers=h)
+    assert r.status_code == 409
