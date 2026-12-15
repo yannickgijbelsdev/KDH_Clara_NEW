@@ -437,7 +437,7 @@ function LiveSupport({ onBack }) {
       <div className="px-6 pt-3 pb-1"><button type="button" onClick={onBack} className="text-[13px] text-zinc-500 hover:text-zinc-900">← Back</button></div>
       {failed ? <p className="px-6 py-4 text-sm text-zinc-500">Live support is not reachable right now. Report the problem instead — we answer as soon as possible.</p>
         : !src ? <div className="px-6 py-4"><LoadingSkeleton /></div>
-          : <iframe ref={frame} title="Koodh Support" src={src} allow="microphone; autoplay" className="flex-1 w-full border-0" data-testid="support-live-frame" />}
+          : <iframe ref={frame} title="Koodh Support" src={src} allow="microphone; autoplay" sandbox="allow-scripts allow-same-origin allow-forms allow-popups" referrerPolicy="no-referrer" className="flex-1 w-full border-0" data-testid="support-live-frame" />}
     </div>
   );
 }
