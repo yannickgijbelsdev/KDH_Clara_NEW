@@ -148,6 +148,12 @@ async def migrate(current_user: dict = Depends(get_current_user)):
         raise HTTPException(status_code=400, detail="Set NOXDOCK_URL and NOXDOCK_SECRET first")
     tickets = await db.support_tickets.find({}, {"_id": 0}).to_list(20000)
     for t in tickets:
+        # tickets that came in from Clara Campaigns through the old bridge belong to Campaigns in Noxdock
+        if str(t.get("user_id", "")).startswith("campaigns:"):
+            t["user_id"] = t["user_id"][len("campaigns:"):]
+            t["platform"], t["platform_name"] = "campaigns", "Clara Campaigns"
+            t["tenant_name"] = str(t.get("site_name") or "").split(" · ", 1)[-1] if " · " in str(t.get("site_name") or "") else ""
+            t["site_name"] = t["tenant_name"]
         if t.get("diagnostics"):
             t["diagnostics"] = {"summary": (t["diagnostics"] or {}).get("summary"), "environment": (t["diagnostics"] or {}).get("environment")}
     staff = await db.users.find({"is_support_staff": True}, {"_id": 0, "email": 1, "name": 1}).to_list(200)
