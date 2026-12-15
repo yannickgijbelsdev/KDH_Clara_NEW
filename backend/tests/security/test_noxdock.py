@@ -1,0 +1,113 @@
+"""Koodh Support on Noxdock: Clara passes tickets on as the signed-in person, and a Noxdock agent
+gets admin rights on exactly one site, only while Noxdock says the grant is active."""
+import asyncio
+import time
+
+import jwt
+import pytest
+
+from helpers import SITE_A, SITE_B, auth
+from services import noxdock as NX
+from services.auth import create_token
+
+SECRET = "nx-test-secret"
+
+
+@pytest.fixture
+def nx(monkeypatch):
+    monkeypatch.setenv("NOXDOCK_URL", "https://noxdock.test")
+    monkeypatch.setenv("NOXDOCK_SECRET", SECRET)
+    NX._grant_cache.clear()
+    calls = []
+    state = {"grant_active": True}
+
+    async def fake_customer(user, site, method, path, *, json_body=None, files=None, raw=False, page_url="", timeout=30):
+        calls.append({"user": user["id"], "site": (site or {}).get("id"), "method": method, "path": path, "json": json_body,
+                      "token": jwt.decode(NX.customer_token(user, site), SECRET, algorithms=["HS256"], audience="noxdock-widget")})
+        if method == "POST" and path == "/tickets":
+            return {"id": "nx1", "number": 7, "status": "open"}
+        if method == "GET" and path == "/tickets":
+            return {"tickets": [{"id": "nx1", "number": 7, "subject": "Player", "status": "in_progress", "unread": True, "agent": "Yannick",
+                                 "created_at": "2026-12-15T10:00:00+00:00", "updated_at": "2026-12-15T11:00:00+00:00"}]}
+        if method == "GET" and path == "/tickets/nx1":
+            return {"id": "nx1", "number": 7, "subject": "Player", "status": "waiting", "unread": False, "agent": "Yannick",
+                    "messages": [{"id": "m1", "by_kind": "customer", "by_name": "Admin A", "text": "Help", "attachments": [], "at": "x"},
+                                 {"id": "m2", "by_kind": "staff", "by_name": "Yannick", "text": "Bezig", "attachments": [{"id": "f1", "name": "a.png", "type": "image/png", "size": 3}], "at": "y"}]}
+        if method == "POST" and path.endswith("/messages"):
+            return {"id": "m3"}
+        return {}
+
+    async def fake_signed(method, path, payload=None, timeout=20):
+        calls.append({"signed": path})
+        if path.startswith("/api/integrations/grants/") and method == "GET":
+            return {"active": state["grant_active"]}
+        return {"added": {"tickets": 1, "staff": 0, "announcements": 0}}
+
+    monkeypatch.setattr(NX, "as_customer", fake_customer)
+    monkeypatch.setattr(NX, "signed", fake_signed)
+    return {"calls": calls, "state": state}
+
+
+def test_help_panel_tickets_go_to_noxdock_as_the_signed_in_person(client, tokens, nx):
+    h = auth(tokens["admin_a"], SITE_A)
+    r = client.post("/api/support-tickets", json={"subject": "Player", "description": "Laadt niet"}, headers=h)
+    assert r.status_code == 200 and r.json()["id"] == "nx1"
+    first = nx["calls"][0]
+    assert first["site"] == SITE_A and first["token"]["sub"] == "admin-a" and first["token"]["tenant"]["name"] == "Site A"
+    lst = client.get("/api/support-tickets", headers=h).json()["tickets"]
+    assert lst[0]["status"] == "searching" and lst[0]["user_id"] == "admin-a" and lst[0]["has_unread_user"] is True
+    t = client.get("/api/support-tickets/nx1", headers=h).json()
+    assert [m["sender_role"] for m in t["messages"]] == ["user", "admin"]
+    assert t["messages"][1]["attachments"][0]["url"] == "/api/noxdock/files/f1"
+    assert client.post("/api/support-tickets/nx1/messages", json={"text": "Dank", "attachments": [{"id": "f9", "nx": True}]}, headers=h).status_code == 200
+    assert nx["calls"][-1]["json"] == {"text": "Dank", "attachments": [{"id": "f9"}]}
+    # a site you don't belong to is not passed on as yours
+    client.post("/api/support-tickets", json={"subject": "X", "description": "Y"}, headers=auth(tokens["admin_a"], SITE_B))
+    assert nx["calls"][-1]["site"] is None
+
+
+def test_widget_token_is_short_and_scoped(client, tokens, nx):
+    tok = client.get("/api/noxdock/widget-token", headers=auth(tokens["editor_a"], SITE_A)).json()["token"]
+    c = jwt.decode(tok, SECRET, algorithms=["HS256"], audience="noxdock-widget")
+    assert c["iss"] == "clara" and c["sub"] == "editor-a" and c["exp"] - c["iat"] <= 30 * 60
+
+
+def _sso(grant="g1", site=SITE_A, secret=SECRET, aud="noxdock-sso"):
+    now = int(time.time())
+    return jwt.encode({"aud": aud, "iss": "noxdock", "grant_id": grant, "staff": {"name": "Yannick Gijbels", "email": "yannick@koodh.com"},
+                       "tenant": {"id": site, "name": "Site A"}, "ticket": {"id": "t1", "subject": "Player"}, "iat": now, "exp": now + 60}, secret, "HS256")
+
+
+def test_noxdock_agent_gets_admin_on_one_site_until_the_grant_ends(client, db, nx):
+    assert client.get("/api/noxdock/sso", params={"token": _sso(secret="wrong")}, follow_redirects=False).status_code == 401
+    r = client.get("/api/noxdock/sso", params={"token": _sso()}, follow_redirects=False)
+    assert r.status_code == 303 and "clara_session=" in r.headers.get("set-cookie", "")
+    user = asyncio.run(db.users.find_one({"is_noxdock_support": True}))
+    assert user["name"] == "Yannick Gijbels (Koodh Support)" and user["email"].endswith("@noxdock.invalid")
+    assert not user.get("is_network_admin") and not user.get("is_system_admin")
+    rights = asyncio.run(db.main_site_users.find({"user_id": user["id"]}).to_list(10))
+    assert [(x["main_site_id"], x["role"]) for x in rights] == [(SITE_A, "admin")]
+    sess = asyncio.run(db.sessions.find_one({"user_id": user["id"]}))
+    tok, _ = create_token(user["id"], session_id=sess["id"])
+    assert client.get("/api/auth/me", headers=auth(tok, SITE_A)).status_code == 200      # no Clara 2FA needed: done in Noxdock
+    # the ticket is closed in Noxdock → rights and session end at the next request
+    nx["state"]["grant_active"] = False
+    NX._grant_cache.clear()
+    assert client.get("/api/auth/me", headers=auth(tok, SITE_A)).status_code == 401
+    assert asyncio.run(db.main_site_users.count_documents({"user_id": user["id"]})) == 0
+    assert asyncio.run(db.sessions.find_one({"id": sess["id"]}))["active"] is False
+
+
+def test_support_account_cannot_sign_in_with_a_password(client, db, nx):
+    client.get("/api/noxdock/sso", params={"token": _sso()}, follow_redirects=False)
+    user = asyncio.run(db.users.find_one({"is_noxdock_support": True}))
+    r = client.post("/api/auth/login", json={"email": user["email"], "password": "whatever-123"}, headers={"X-Requested-With": "XMLHttpRequest"})
+    assert r.status_code in (401, 403, 429)
+
+
+def test_without_noxdock_nothing_changes(client, tokens, monkeypatch):
+    monkeypatch.delenv("NOXDOCK_SECRET", raising=False)
+    assert client.get("/api/noxdock/status", headers=auth(tokens["admin_a"])).json()["enabled"] is False
+    assert client.get("/api/noxdock/sso", params={"token": _sso()}, follow_redirects=False).status_code == 404
+    r = client.post("/api/support-tickets", json={"subject": "Oud", "description": "Systeem"}, headers=auth(tokens["admin_a"], SITE_A))
+    assert r.status_code == 200 and asyncio.run(client.app and __import__("database").db.support_tickets.count_documents({})) == 1

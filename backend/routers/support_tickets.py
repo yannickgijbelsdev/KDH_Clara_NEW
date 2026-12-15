@@ -115,11 +115,58 @@ def _clean_diagnostics(diag: Optional[dict]) -> Optional[dict]:
     return out
 
 
+
+
+# --- Noxdock: when Koodh Support runs on Noxdock, this API passes everything on to it ---
+from services import noxdock as NX  # noqa: E402
+
+_NX_STATUS = {"open": "open", "in_progress": "searching", "waiting": "waiting", "solved": "solved", "closed": "closed"}
+
+
+def _nx_attachment(a: dict) -> dict:
+    return {"id": a.get("id"), "filename": a.get("name"), "content_type": a.get("type"), "size": a.get("size"),
+            "url": f"/api/noxdock/files/{a.get('id')}", "is_recording": str(a.get("type", "")).startswith("video/"), "nx": True}
+
+
+def _nx_ticket(t: dict, user: dict) -> dict:
+    """A Noxdock ticket in the shape Clara's Help panel knows."""
+    out = {"id": t["id"], "number": t.get("number"), "subject": t.get("subject"), "status": _NX_STATUS.get(t.get("status"), t.get("status")),
+           "user_id": user["id"], "user_name": user.get("name", ""), "user_email": user.get("email", ""), "site_name": t.get("tenant_name", ""),
+           "assigned_to_name": t.get("agent"), "has_unread_user": bool(t.get("unread")), "has_unread_admin": False,
+           "created_at": t.get("created_at"), "updated_at": t.get("updated_at"), "via": "noxdock"}
+    if "messages" in t:
+        out["messages"] = [{"id": m["id"], "sender_id": user["id"] if m["by_kind"] == "customer" else "", "sender_name": m.get("by_name", ""),
+                            "sender_role": "user" if m["by_kind"] == "customer" else "admin", "is_system": m["by_kind"] == "system",
+                            "text": m.get("text", ""), "attachments": [_nx_attachment(a) for a in m.get("attachments") or [] if a.get("id")],
+                            "created_at": m.get("at")} for m in t["messages"]]
+    return out
+
+
+async def _nx_site(request: Request, user: dict):
+    from routers.noxdock import site_of
+    return await site_of(request, user)
+
+
+async def _nx_upload(file: UploadFile, user: dict, limit: int) -> dict:
+    content = await file.read()
+    if len(content) > limit:
+        raise HTTPException(status_code=413, detail=f"File too large (max {limit // (1024 * 1024)}MB)")
+    res = await NX.as_customer(user, None, "POST", "/files", files={"file": (file.filename or "file", content, file.content_type or "application/octet-stream")}, timeout=120)
+    return {"attachment": _nx_attachment(res)}
+
+
 # --- Endpoints ---
 
 @support_router.post("")
 async def create_ticket(body: CreateTicketBody, request: Request, current_user: dict = Depends(get_current_user)):
     """Create a new support ticket."""
+    if NX.enabled():
+        site = await _nx_site(request, current_user)
+        t = await NX.as_customer(current_user, site, "POST", "/tickets", json_body={
+            "subject": body.subject[:200], "text": "\n\n".join(x for x in [body.description, body.error_message and f"Error: {body.error_message}",
+                                                                          body.steps_tried and f"Tried: {body.steps_tried}"] if x)[:20000] or body.subject,
+            "page_url": body.page_url or "", "diagnostics": _clean_diagnostics(body.diagnostics) or {}}, page_url=body.page_url or "")
+        return {"id": t["id"], "status": _NX_STATUS.get(t["status"], "open")}
     ticket_id = str(uuid.uuid4())[:12]
     main_site_id = body.main_site_id or request.headers.get("X-Main-Site-ID") or ""
     site = await db.main_sites.find_one({"id": main_site_id}, {"_id": 0, "name": 1, "slug": 1}) if main_site_id else None
@@ -172,6 +219,9 @@ async def create_ticket(body: CreateTicketBody, request: Request, current_user: 
 @support_router.get("")
 async def list_tickets(current_user: dict = Depends(get_current_user)):
     """List tickets. Network/system admins see all, users see their own."""
+    if NX.enabled():
+        res = await NX.as_customer(current_user, None, "GET", "/tickets")
+        return {"tickets": [_nx_ticket(t, current_user) for t in res.get("tickets", [])]}
     is_admin = current_user.get("is_system_admin") or current_user.get("is_network_admin")
     query = {} if is_admin else {"user_id": current_user.get("id", "")}
     tickets = await db.support_tickets.find(
@@ -184,6 +234,13 @@ async def list_tickets(current_user: dict = Depends(get_current_user)):
 @support_router.get("/counts")
 async def ticket_counts(current_user: dict = Depends(get_current_user)):
     """Get open ticket counts for badge display."""
+    if NX.enabled():
+        try:
+            res = await NX.as_customer(current_user, None, "GET", "/tickets", timeout=8)
+        except HTTPException:
+            return {"open": 0, "unread": 0}
+        ts = res.get("tickets", [])
+        return {"open": sum(1 for t in ts if t.get("status") == "open"), "unread": sum(1 for t in ts if t.get("unread"))}
     is_admin = current_user.get("is_system_admin") or current_user.get("is_network_admin")
     user_id = current_user.get("id", "")
 
@@ -202,6 +259,13 @@ async def ticket_counts(current_user: dict = Depends(get_current_user)):
 @support_router.get("/user-updates")
 async def user_ticket_updates(current_user: dict = Depends(get_current_user)):
     """Check if user has any unread ticket updates (for login popup)."""
+    if NX.enabled():
+        try:
+            res = await NX.as_customer(current_user, None, "GET", "/tickets", timeout=8)
+        except HTTPException:
+            return {"has_updates": False, "tickets": []}
+        upd = [_nx_ticket(t, current_user) for t in res.get("tickets", []) if t.get("unread")][:10]
+        return {"has_updates": bool(upd), "tickets": [{k: t[k] for k in ("id", "subject", "status", "updated_at")} for t in upd]}
     user_id = current_user.get("id", "")
     updated_tickets = await db.support_tickets.find(
         {"user_id": user_id, "has_unread_user": True},
@@ -213,6 +277,8 @@ async def user_ticket_updates(current_user: dict = Depends(get_current_user)):
 @support_router.get("/{ticket_id}")
 async def get_ticket(ticket_id: str, current_user: dict = Depends(get_current_user)):
     """Get full ticket with messages."""
+    if NX.enabled():
+        return _nx_ticket(await NX.as_customer(current_user, None, "GET", f"/tickets/{ticket_id}"), current_user)
     ticket = await db.support_tickets.find_one({"id": ticket_id}, {"_id": 0})
     if not ticket:
         raise HTTPException(status_code=404, detail="Ticket not found")
@@ -233,6 +299,11 @@ async def get_ticket(ticket_id: str, current_user: dict = Depends(get_current_us
 @support_router.put("/{ticket_id}/status")
 async def update_ticket_status(ticket_id: str, body: UpdateStatusBody, current_user: dict = Depends(get_current_user)):
     """Update ticket status. Only admins can change status."""
+    if NX.enabled():
+        if body.status == "solved":   # the customer may say it's solved; everything else happens in Noxdock
+            await NX.as_customer(current_user, None, "POST", f"/tickets/{ticket_id}/solved")
+            return {"status": "solved"}
+        raise HTTPException(status_code=409, detail="Koodh Support tickets are handled in Noxdock")
     if body.status not in VALID_STATUSES:
         raise HTTPException(status_code=400, detail=f"Invalid status. Must be one of: {VALID_STATUSES}")
 
@@ -319,6 +390,10 @@ async def assign_ticket(ticket_id: str, body: AssignBody, current_user: dict = D
 @support_router.post("/{ticket_id}/messages")
 async def add_message(ticket_id: str, body: AddMessageBody, current_user: dict = Depends(get_current_user)):
     """Add a message to a ticket."""
+    if NX.enabled():
+        files = [{"id": a.get("id")} for a in (body.attachments or []) if isinstance(a, dict) and a.get("nx") and a.get("id")]
+        m = await NX.as_customer(current_user, None, "POST", f"/tickets/{ticket_id}/messages", json_body={"text": body.text, "attachments": files})
+        return {"message_id": m["id"]}
     ticket = await db.support_tickets.find_one({"id": ticket_id}, {"_id": 0})
     if not ticket:
         raise HTTPException(status_code=404, detail="Ticket not found")
@@ -376,6 +451,8 @@ async def upload_attachment(
     current_user: dict = Depends(get_current_user)
 ):
     """Upload an image/screenshot attachment to S3 and return its URL."""
+    if NX.enabled():
+        return await _nx_upload(file, current_user, 5 * 1024 * 1024)
     ticket = await db.support_tickets.find_one({"id": ticket_id}, {"_id": 0, "user_id": 1})
     if not ticket:
         raise HTTPException(status_code=404, detail="Ticket not found")
@@ -419,6 +496,8 @@ async def upload_recording(
     current_user: dict = Depends(get_current_user)
 ):
     """Upload a screen recording to S3."""
+    if NX.enabled():
+        return await _nx_upload(file, current_user, 50 * 1024 * 1024)
     ticket = await db.support_tickets.find_one({"id": ticket_id}, {"_id": 0, "user_id": 1})
     if not ticket:
         raise HTTPException(status_code=404, detail="Ticket not found")

@@ -123,9 +123,14 @@ async def resolve_access_token(token: str) -> dict:
         raise HTTPException(status_code=401, detail="User not found")
     if user.get('is_blocked'):
         raise HTTPException(status_code=403, detail="Account is blocked. Contact your administrator.")
-    session = await db.sessions.find_one({"id": payload['session_id']}, {"_id": 0, "active": 1, "expires_at": 1})
+    session = await db.sessions.find_one({"id": payload['session_id']}, {"_id": 0, "active": 1, "expires_at": 1, "noxdock_grant": 1})
     if not session or not session.get("active", True) or session.get("expires_at", "") < datetime.now(timezone.utc).isoformat():
         raise HTTPException(status_code=401, detail="Session expired or terminated")
+    if session.get("noxdock_grant"):
+        # A Koodh Support agent with rights from a Noxdock ticket: only while Noxdock says the grant is active.
+        from routers.noxdock import end_if_revoked
+        if not user.get("is_noxdock_support") or await end_if_revoked(session, user):
+            raise HTTPException(status_code=401, detail="Your Koodh Support rights on this site have ended")
     # Check impersonation: verify the impersonating admin still has an active session.
     # NOTE: include `id` in the projection so the returned dict is never an empty
     # {} when the admin has no `is_blocked` field set — an empty dict evaluates
@@ -140,7 +145,7 @@ async def resolve_access_token(token: str) -> dict:
         if admin_user is None or admin_user.get('is_blocked'):
             raise HTTPException(status_code=401, detail="Impersonation session expired")
     user['totp_enabled'] = bool(user.get('totp_enabled') and user.get('totp_secret'))
-    user['_impersonated'] = bool(impersonated_by)
+    user['_impersonated'] = bool(impersonated_by) or bool(session.get("noxdock_grant"))  # 2FA was done in Noxdock
     for field in SENSITIVE_USER_FIELDS:
         user.pop(field, None)
     # Ensure is_network_admin field exists (defaults to False)

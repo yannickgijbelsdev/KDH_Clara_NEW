@@ -33,6 +33,7 @@ installTrail();
 const STATUS = {
   open: { label: 'Open', cls: 'bg-sky-100 text-sky-700' },
   searching: { label: 'Looking into it', cls: 'bg-amber-100 text-amber-800' },
+  waiting: { label: 'Waiting for you', cls: 'bg-violet-100 text-violet-700' },
   solved: { label: 'Solved', cls: 'bg-emerald-100 text-emerald-700' },
   closed: { label: 'Closed', cls: 'bg-zinc-100 text-zinc-600' },
 };
@@ -344,9 +345,11 @@ function TicketView({ id, onBack }) {
   );
 }
 
-function Home({ onNew, onOpen }) {
+function Home({ onNew, onOpen, onLive }) {
   const { user } = useAuth();
   const [tickets, setTickets] = useState(null);
+  const [live, setLive] = useState(false);
+  useEffect(() => { axios.get(`${API}/noxdock/status`).then(({ data }) => setLive(!!data.enabled)).catch(() => {}); }, []);
   useEffect(() => {
     axios.get(`${API}/support-tickets`).then(({ data }) => setTickets((data.tickets || []).filter((t) => t.user_id === user?.id))).catch(() => setTickets([]));
   }, [user?.id]);
@@ -361,6 +364,15 @@ function Home({ onNew, onOpen }) {
         </span>
         <ChevronRight className="w-5 h-5 opacity-80" />
       </button>
+      {live && (
+        <button type="button" onClick={onLive} className="mt-3 w-full rounded-[22px] bg-zinc-100 hover:bg-zinc-200/70 p-4 text-left flex items-center gap-4 transition-colors" data-testid="support-live">
+          <span className="flex-1">
+            <span className="block text-[14px] font-semibold text-zinc-900">Chat or call Koodh Support</span>
+            <span className="block text-xs text-zinc-500">Talk to a colleague live — in the browser, no phone needed.</span>
+          </span>
+          <ChevronRight className="w-5 h-5 text-zinc-400" />
+        </button>
+      )}
       {recent && (
         <button type="button" onClick={() => onNew(recent)} className="mt-3 w-full rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-left flex items-center gap-3">
           <span className="min-w-0 flex-1">
@@ -392,6 +404,40 @@ function Home({ onNew, onOpen }) {
           })}
         </div>
       )}
+    </div>
+  );
+}
+
+// ── Live chat and browser calls (Noxdock widget) ────────────────────────
+
+/** Koodh Support's own chat/call window (Noxdock), with a short-lived token from Clara's server. */
+function LiveSupport({ onBack }) {
+  const frame = useRef(null);
+  const [src, setSrc] = useState(null);
+  const [origin, setOrigin] = useState('');
+  const [failed, setFailed] = useState(false);
+  const fetchToken = useCallback(async () => {
+    const [st, tk] = await Promise.all([axios.get(`${API}/noxdock/status`), axios.get(`${API}/noxdock/widget-token`, { params: { page_url: window.location.href } })]);
+    return { url: st.data.widget_url, token: tk.data.token };
+  }, []);
+  useEffect(() => {
+    fetchToken().then(({ url, token }) => { setOrigin(new URL(url).origin); setSrc(`${url}#token=${encodeURIComponent(token)}`); }).catch(() => setFailed(true));
+  }, [fetchToken]);
+  useEffect(() => {
+    // The widget asks for a fresh token before the old one runs out
+    const onMsg = (e) => {
+      if (!origin || e.origin !== origin || e.data?.type !== 'noxdock:need-token') return;
+      fetchToken().then(({ token }) => frame.current?.contentWindow?.postMessage({ type: 'noxdock:token', token }, origin)).catch(() => {});
+    };
+    window.addEventListener('message', onMsg);
+    return () => window.removeEventListener('message', onMsg);
+  }, [origin, fetchToken]);
+  return (
+    <div className="flex-1 flex flex-col min-h-0">
+      <div className="px-6 pt-3 pb-1"><button type="button" onClick={onBack} className="text-[13px] text-zinc-500 hover:text-zinc-900">← Back</button></div>
+      {failed ? <p className="px-6 py-4 text-sm text-zinc-500">Live support is not reachable right now. Report the problem instead — we answer as soon as possible.</p>
+        : !src ? <div className="px-6 py-4"><LoadingSkeleton /></div>
+          : <iframe ref={frame} title="Koodh Support" src={src} allow="microphone; autoplay" className="flex-1 w-full border-0" data-testid="support-live-frame" />}
     </div>
   );
 }
@@ -509,7 +555,8 @@ export function SupportLayer() {
                 </div>
                 <button type="button" onClick={() => setOpen(false)} className="w-8 h-8 rounded-full flex items-center justify-center text-zinc-500 hover:bg-zinc-100" aria-label="Close"><X className="w-4 h-4" /></button>
               </div>
-              {view.name === 'home' && <Home onNew={(problem) => setView({ name: 'new', problem })} onOpen={(id) => setView({ name: 'ticket', id })} />}
+              {view.name === 'home' && <Home onNew={(problem) => setView({ name: 'new', problem })} onOpen={(id) => setView({ name: 'ticket', id })} onLive={() => setView({ name: 'live' })} />}
+              {view.name === 'live' && <LiveSupport onBack={() => setView({ name: 'home' })} />}
               {view.name === 'new' && <NewReport problem={view.problem} recorder={recorder} onRecord={record} onBack={() => setView({ name: 'home' })} onDone={(id) => setView({ name: 'ticket', id })} />}
               {view.name === 'ticket' && <TicketView id={view.id} onBack={() => setView({ name: 'home' })} />}
             </motion.aside>

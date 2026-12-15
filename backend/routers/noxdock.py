@@ -1,0 +1,165 @@
+"""Clara ↔ Noxdock (Koodh Support's platform).
+
+* /api/noxdock/status        — is Koodh Support via Noxdock on, and the widget address
+* /api/noxdock/widget-token  — a short-lived token for the chat/call widget (iframe)
+* /api/noxdock/files/{id}    — attachments of your own Noxdock tickets (proxied)
+* /api/noxdock/sso           — a Koodh Support agent arrives from a Noxdock ticket: a separate
+                               "<name> (Koodh Support)" account, admin on that one site only,
+                               for as long as Noxdock says the grant is active
+* /api/noxdock/migrate       — one-time: move Clara's old tickets, support staff and announcements
+"""
+import hashlib
+import logging
+import secrets
+import uuid
+from datetime import datetime, timedelta, timezone
+from typing import Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi.responses import RedirectResponse
+
+from database import db
+from services import noxdock as NX
+from services.auth import get_current_user, hash_password, validate_query_token
+
+logger = logging.getLogger(__name__)
+noxdock_router = APIRouter(prefix="/noxdock", tags=["Noxdock"])
+
+
+async def site_of(request: Request, user: dict) -> Optional[dict]:
+    """The site the person is working in (X-Main-Site-ID), only if they belong to it."""
+    sid = request.headers.get("X-Main-Site-ID") or ""
+    if not sid:
+        return None
+    if not (user.get("is_network_admin") or user.get("is_system_admin")):
+        if not await db.main_site_users.find_one({"user_id": user["id"], "main_site_id": sid}, {"_id": 1}):
+            return None
+    return await db.main_sites.find_one({"id": sid}, {"_id": 0, "id": 1, "name": 1, "slug": 1})
+
+
+@noxdock_router.get("/status")
+async def status(current_user: dict = Depends(get_current_user)):
+    url, _ = NX.config()
+    return {"enabled": NX.enabled(), "widget_url": f"{url}/widget" if NX.enabled() else None}
+
+
+@noxdock_router.get("/widget-token")
+async def widget_token(request: Request, page_url: str = "", current_user: dict = Depends(get_current_user)):
+    if not NX.enabled():
+        raise HTTPException(status_code=404, detail="Koodh Support via Noxdock is not set up")
+    site = await site_of(request, current_user)
+    return {"token": NX.customer_token(current_user, site, page_url), "expires_in": NX.TOKEN_MINUTES * 60}
+
+
+@noxdock_router.get("/files/{file_id}")
+async def file(file_id: str, request: Request, auth: Optional[str] = Query(None)):
+    """An attachment of one of your own Noxdock tickets (?auth= for <img>/<video> tags)."""
+    header = request.headers.get("authorization", "").removeprefix("Bearer ").strip()
+    viewer = await validate_query_token(auth or header)
+    if not NX.enabled() or not file_id.isalnum() or len(file_id) > 40:
+        raise HTTPException(status_code=404, detail="File not found")
+    r = await NX.as_customer(viewer, None, "GET", f"/files/{file_id}", raw=True)
+    return Response(r.content, media_type=r.headers.get("content-type", "application/octet-stream"),
+                    headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=3600"})
+
+
+# ── support rights: an agent arrives from a Noxdock ticket ─────────────────
+def support_email(staff_email: str) -> str:
+    return f"koodh-support-{hashlib.sha256(staff_email.lower().encode()).hexdigest()[:10]}@noxdock.invalid"
+
+
+@noxdock_router.get("/sso")
+async def sso(token: str, request: Request):
+    from services.inbox import notify
+    from services.security.session_cookies import create_session, set_session_cookie
+
+    if not NX.enabled():
+        raise HTTPException(status_code=404, detail="Koodh Support via Noxdock is not set up")
+    claims = NX.read_sso(token)
+    grant_id = str(claims["grant_id"])
+    if not await NX.grant_active(grant_id, force=True):
+        raise HTTPException(status_code=403, detail="These support rights have ended — the ticket is closed or the rights were taken away")
+    staff = claims.get("staff") or {}
+    tenant = claims.get("tenant") or {}
+    ticket = claims.get("ticket") or {}
+    site = await db.main_sites.find_one({"id": tenant.get("id")}, {"_id": 0, "id": 1, "name": 1, "slug": 1}) if tenant.get("id") else None
+    if not site:
+        raise HTTPException(status_code=404, detail="This ticket is not about a Clara site")
+
+    # One separate account per Koodh Support colleague: never their own Clara account, never a network admin.
+    team = await db.teams.find_one({}, {"_id": 0, "id": 1})
+    email = support_email(str(staff.get("email", "")))
+    name = f"{staff.get('name') or 'Koodh Support'} (Koodh Support)"
+    user = await db.users.find_one({"email": email}, {"_id": 0})
+    if not user:
+        user = {"id": str(uuid.uuid4()), "email": email, "name": name, "role": "viewer", "is_noxdock_support": True,
+                "password_hash": hash_password(secrets.token_urlsafe(32)), "is_network_admin": False, "is_system_admin": False,
+                "team_id": (team or {}).get("id", ""),
+                "created_at": datetime.now(timezone.utc).isoformat()}
+        await db.users.insert_one(dict(user))
+    else:
+        await db.users.update_one({"id": user["id"]}, {"$set": {"name": name, "is_blocked": False}})
+    # Admin on this one site, tied to the grant (removed when the grant ends).
+    await db.main_site_users.update_one({"user_id": user["id"], "main_site_id": site["id"]},
+                                        {"$set": {"user_id": user["id"], "main_site_id": site["id"], "role": "admin", "noxdock_grant": grant_id,
+                                                  "added_at": datetime.now(timezone.utc).isoformat()}}, upsert=True)
+    session = await create_session(request, user, (team or {}).get("id", ""), "noxdock")
+    await db.sessions.update_one({"id": session["id"]}, {"$set": {"noxdock_grant": grant_id, "noxdock_site": site["id"],
+                                                                 "expires_at": (datetime.now(timezone.utc) + timedelta(hours=8)).isoformat()}})
+    session["expires_at"] = (datetime.now(timezone.utc) + timedelta(hours=8)).isoformat()
+
+    # The site's admins see that Koodh Support is working on their site.
+    admins = [r["user_id"] async for r in db.main_site_users.find({"main_site_id": site["id"], "role": "admin", "noxdock_grant": {"$exists": False}}, {"_id": 0, "user_id": 1})]
+    try:
+        await notify(admins, "support", f"Koodh Support is working on {site['name']}",
+                     f"{staff.get('name', 'A colleague')} has admin rights on this site for ticket #{ticket.get('subject', '')[:80]}, until the ticket is closed.",
+                     main_site_id=site["id"])
+    except Exception:  # noqa: BLE001
+        pass
+    from services.audit import log_action
+    try:
+        await log_action(action="Koodh Support signed in via Noxdock", category="auth", user_id=user["id"], user_name=name,
+                              user_email=email, team_id=(team or {}).get("id", ""), details={"grant": grant_id, "site": site["id"], "staff": staff.get("email")})
+    except Exception:  # noqa: BLE001
+        pass
+    await NX.report(grant_id, "signed_in", f"site {site['name']}")
+    resp = RedirectResponse(url=f"/?site={site.get('slug') or site['id']}", status_code=303)
+    set_session_cookie(resp, session)
+    return resp
+
+
+async def end_if_revoked(session: dict, user: dict) -> bool:
+    """Called for every request of a Noxdock session. True = the rights ended (and are cleaned up)."""
+    grant = session.get("noxdock_grant")
+    if not grant or await NX.grant_active(grant):
+        return False
+    await db.sessions.update_many({"noxdock_grant": grant, "active": True},
+                                  {"$set": {"active": False, "ended_at": datetime.now(timezone.utc).isoformat(), "end_reason": "Noxdock grant ended"}})
+    await db.main_site_users.delete_many({"noxdock_grant": grant})
+    return True
+
+
+# ── one-time move of Clara's old support data ──────────────────────────────
+@noxdock_router.post("/migrate")
+async def migrate(current_user: dict = Depends(get_current_user)):
+    if not current_user.get("is_system_admin"):
+        raise HTTPException(status_code=403, detail="System admins only")
+    if not NX.enabled():
+        raise HTTPException(status_code=400, detail="Set NOXDOCK_URL and NOXDOCK_SECRET first")
+    tickets = await db.support_tickets.find({}, {"_id": 0}).to_list(20000)
+    for t in tickets:
+        if t.get("diagnostics"):
+            t["diagnostics"] = {"summary": (t["diagnostics"] or {}).get("summary"), "environment": (t["diagnostics"] or {}).get("environment")}
+    staff = await db.users.find({"is_support_staff": True}, {"_id": 0, "email": 1, "name": 1}).to_list(200)
+    ann = await db.announcements.find({}, {"_id": 0}).to_list(500)
+    for a in ann:
+        a.setdefault("text", a.get("body", ""))
+    out = {"tickets": 0, "staff": 0, "announcements": 0}
+    for i in range(0, max(len(tickets), 1), 200):   # in batches, so no single request gets huge
+        res = await NX.signed("POST", "/api/integrations/import", {"tickets": tickets[i:i + 200], "staff": staff if i == 0 else [],
+                                                                  "announcements": ann if i == 0 else []}, timeout=120)
+        for k in out:
+            out[k] += res.get("added", {}).get(k, 0)
+    await db.settings.update_one({"_id": "noxdock"}, {"$set": {"migrated_at": datetime.now(timezone.utc).isoformat(), "migrated_by": current_user["id"], "result": out}}, upsert=True)
+    logger.info(f"[noxdock] migrated by {current_user.get('email')}: {out}")
+    return {"moved": out}

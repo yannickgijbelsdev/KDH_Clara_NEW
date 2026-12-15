@@ -194,7 +194,19 @@ function WrapUp({ tickets, onClose }) {
 }
 
 /** The bar on top of every page for Koodh Support, while signed in to the queue. */
+/** Once Koodh Support runs on Noxdock, the queue lives there: no staff bar in Clara anymore. */
 export default function SupportQueueBar() {
+  const { user } = useAuth();
+  const [onNoxdock, setOnNoxdock] = useState(null);
+  useEffect(() => {
+    if (!user?.is_support_staff) return;
+    axios.get(`${process.env.REACT_APP_BACKEND_URL}/api/noxdock/status`).then(({ data }) => setOnNoxdock(!!data.enabled)).catch(() => setOnNoxdock(false));
+  }, [user?.is_support_staff]);
+  if (!user?.is_support_staff || onNoxdock !== false) return null;
+  return <SupportQueueBarInner />;
+}
+
+function SupportQueueBarInner() {
   const { user } = useAuth();
   const navigate = useNavigate();
   const isStaff = !!user?.is_support_staff;

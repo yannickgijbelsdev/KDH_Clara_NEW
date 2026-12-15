@@ -294,12 +294,34 @@ async def end_announcement(announcement_id: str, current_user: dict = Depends(re
     return {"ok": True}
 
 
+_nx_cache = {"at": 0.0, "rows": []}
+
+
+async def _noxdock_announcements() -> list:
+    """Announcements made in Noxdock (Koodh Support's platform), at most once a minute."""
+    import time
+    from services import noxdock as NX
+    if not NX.enabled():
+        return []
+    if time.time() - _nx_cache["at"] > 60:
+        try:
+            res = await NX.signed("GET", "/api/integrations/announcements", timeout=5)
+            _nx_cache["rows"] = [{"id": f"nx-{a['id']}", "title": a.get("title"), "body": a.get("text", ""), "style": a.get("style", "banner"),
+                                  "severity": a.get("severity", "info"), "created_at": a.get("created_at"), "created_by_name": a.get("by")}
+                                 for a in res.get("announcements", [])]
+        except Exception:  # noqa: BLE001 — keep showing the last known ones
+            pass
+        _nx_cache["at"] = time.time()
+    return list(_nx_cache["rows"])
+
+
 @announcements_router.get("/active")
 async def active_for_me(current_user: dict = Depends(get_current_user)):
     now = _now()
     rows = await db.announcements.find(
         {"active": True, "$or": [{"ends_at": None}, {"ends_at": {"$gt": now}}]}, {"_id": 0}
     ).sort("created_at", -1).to_list(30)
+    rows += await _noxdock_announcements()
     if not rows:
         return {"announcements": []}
     seen = {v["announcement_id"] async for v in db.announcement_views.find(

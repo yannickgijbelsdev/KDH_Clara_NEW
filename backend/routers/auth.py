@@ -223,6 +223,9 @@ async def login(credentials: TwoFactorLoginRequest, request: Request, response: 
     # Check if user is blocked
     if user.get('is_blocked'):
         raise HTTPException(status_code=403, detail="Account is blocked. Contact your administrator.")
+    # Koodh Support accounts from Noxdock only ever come in through a Noxdock ticket
+    if user.get('is_noxdock_support'):
+        raise HTTPException(status_code=401, detail="Invalid credentials")
 
     
     team = await db.teams.find_one({"id": user.get('team_id')}, {"_id": 0})
