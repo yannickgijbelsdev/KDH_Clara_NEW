@@ -265,3 +265,36 @@ async def store_photo(user_id: str, email: str, digest):
         await db.users.update_one({"id": user_id}, {"$set": {"avatar": avatar, "avatar_url": res["url"], "noxdock_avatar_hash": got.get("hash") or digest}})
     except Exception as e:  # noqa: BLE001 — the old photo simply stays
         logging.getLogger("noxdock").warning(f"photo from Noxdock not stored: {e}")
+
+
+@noxdock_router.post("/accounts")
+async def accounts_for_noxdock(request: Request):
+    """Signed by Noxdock: which Clara accounts belong to these e-mail addresses (Odoo contacts of one customer),
+    and on which sites they work — so Noxdock links the customer's people, sites and tickets together.
+    Names, e-mail addresses, sites and roles only; never passwords, tokens or content."""
+    import json as _json
+    import re as _re
+    if not NX.enabled():
+        raise HTTPException(status_code=404, detail="Noxdock is not set up")
+    body = await request.body()
+    if len(body) > 100_000 or not NX.verify_from_noxdock(request.headers.get("authorization", ""), "POST", request.url.path, body):
+        raise HTTPException(status_code=401, detail="Invalid signature")
+    try:
+        emails = sorted({str(e).strip().lower() for e in (_json.loads(body or b"{}").get("emails") or []) if "@" in str(e)})[:500]
+    except (ValueError, AttributeError):
+        raise HTTPException(status_code=400, detail="Bad body")
+    out = []
+    for email in emails:
+        if len(email) > 254:
+            continue
+        user = await db.users.find_one({"email": {"$regex": f"^{_re.escape(email)}$", "$options": "i"}, "is_noxdock_support": {"$ne": True}},
+                                       {"_id": 0, "id": 1, "name": 1, "email": 1, "is_active": 1})
+        if not user:
+            continue
+        links = await db.main_site_users.find({"user_id": user["id"]}, {"_id": 0, "main_site_id": 1, "role": 1}).to_list(200)
+        sites = {s["id"]: s for s in await db.main_sites.find({"id": {"$in": [l["main_site_id"] for l in links]}},
+                                                               {"_id": 0, "id": 1, "name": 1}).to_list(200)}
+        out.append({"email": email, "name": user.get("name") or "", "active": user.get("is_active", True) is not False,
+                    "tenants": [{"tenant_id": l["main_site_id"], "tenant_name": (sites.get(l["main_site_id"]) or {}).get("name", ""),
+                                 "role": l.get("role") or ""} for l in links if l["main_site_id"] in sites]})
+    return {"platform": "clara", "accounts": out}

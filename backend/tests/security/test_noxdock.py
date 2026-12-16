@@ -189,3 +189,26 @@ def test_photo_comes_from_noxdock_and_is_not_changed_in_clara(client, tokens, db
     h = auth(tokens["network_admin"], SITE_A)
     r = client.post("/api/users/net-admin/avatar", files={"file": ("a.png", b"x", "image/png")}, headers=h)
     assert r.status_code == 409
+
+
+def _signed_post(client, path, payload, secret=SECRET):
+    import hashlib
+    import hmac
+    import json as _json
+    body = _json.dumps(payload).encode()
+    ts = int(time.time())
+    msg = f"{ts}\nPOST\n{path}\n{hashlib.sha256(body).hexdigest()}".encode()
+    sig = hmac.new(secret.encode(), msg, hashlib.sha256).hexdigest()
+    return client.post(path, content=body, headers={"Authorization": f"Noxdock noxdock:{ts}:{sig}", "Content-Type": "application/json"})
+
+
+def test_noxdock_looks_up_accounts_and_sites_by_email(client, tokens, db, nx):
+    payload = {"emails": ["ADMIN-A@example.test", "nobody@example.test", "not-an-email"]}
+    assert _signed_post(client, "/api/noxdock/accounts", payload, secret="wrong").status_code == 401
+    assert client.post("/api/noxdock/accounts", json=payload).status_code == 401
+    r = _signed_post(client, "/api/noxdock/accounts", payload)
+    assert r.status_code == 200, r.text
+    acc = r.json()["accounts"]
+    assert [a["email"] for a in acc] == ["admin-a@example.test"]
+    assert any(t["tenant_id"] == SITE_A for t in acc[0]["tenants"])
+    assert "password" not in r.text and "hash" not in r.text
