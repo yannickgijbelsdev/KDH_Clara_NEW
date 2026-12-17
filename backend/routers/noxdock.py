@@ -298,3 +298,25 @@ async def accounts_for_noxdock(request: Request):
                     "tenants": [{"tenant_id": l["main_site_id"], "tenant_name": (sites.get(l["main_site_id"]) or {}).get("name", ""),
                                  "role": l.get("role") or ""} for l in links if l["main_site_id"] in sites]})
     return {"platform": "clara", "accounts": out}
+
+
+
+@noxdock_router.post("/tenants")
+async def tenants_for_noxdock(request: Request):
+    """Signed by Noxdock: Clara's environments (main sites), to link a Noxdock customer to one.
+    Id, name and slug only."""
+    import json as _json
+    import re as _re
+    if not NX.enabled():
+        raise HTTPException(status_code=404, detail="Noxdock is not set up")
+    body = await request.body()
+    if len(body) > 10_000 or not NX.verify_from_noxdock(request.headers.get("authorization", ""), "POST", request.url.path, body):
+        raise HTTPException(status_code=401, detail="Invalid signature")
+    try:
+        q = str(_json.loads(body or b"{}").get("q") or "").strip()[:80]
+    except (ValueError, AttributeError):
+        raise HTTPException(status_code=400, detail="Bad body")
+    filt = {"$or": [{"name": {"$regex": _re.escape(q), "$options": "i"}}, {"slug": {"$regex": _re.escape(q), "$options": "i"}}]} if q else {}
+    sites = await db.main_sites.find(filt, {"_id": 0, "id": 1, "name": 1, "slug": 1}).sort("name", 1).to_list(300)
+    return {"platform": "clara", "tenants": [{"tenant_id": s["id"], "tenant_name": s.get("name") or s.get("slug") or s["id"], "detail": s.get("slug") or ""}
+                                              for s in sites]}

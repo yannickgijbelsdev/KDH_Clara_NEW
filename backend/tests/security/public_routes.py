@@ -145,6 +145,7 @@ PUBLIC_ROUTES = {
     "/api/noxdock/sso",                  # signed 60-second hand-over from Noxdock + live grant check
     "/api/noxdock/sync",                 # status/dev mode from Noxdock, HMAC-signed with NOXDOCK_SECRET
     "/api/noxdock/accounts",             # which Clara accounts/sites belong to an e-mail; HMAC-signed with NOXDOCK_SECRET
+    "/api/noxdock/tenants",              # Clara's environments for linking a Noxdock customer; HMAC-signed with NOXDOCK_SECRET
     "/api/xml-imports/agent/list",
     "/api/xml-imports/agent/upload",
     "/api/xml-imports/agent/{import_id}",

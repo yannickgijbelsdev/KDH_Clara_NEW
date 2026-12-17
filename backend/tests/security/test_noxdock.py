@@ -212,3 +212,16 @@ def test_noxdock_looks_up_accounts_and_sites_by_email(client, tokens, db, nx):
     assert [a["email"] for a in acc] == ["admin-a@example.test"]
     assert any(t["tenant_id"] == SITE_A for t in acc[0]["tenants"])
     assert "password" not in r.text and "hash" not in r.text
+
+
+def test_noxdock_lists_clara_environments(client, tokens, db, nx):
+    assert client.post("/api/noxdock/tenants", json={}).status_code == 401
+    assert _signed_post(client, "/api/noxdock/tenants", {}, secret="wrong").status_code == 401
+    r = _signed_post(client, "/api/noxdock/tenants", {})
+    assert r.status_code == 200, r.text
+    ids = [t["tenant_id"] for t in r.json()["tenants"]]
+    assert SITE_A in ids and r.json()["platform"] == "clara"
+    name = next(t["tenant_name"] for t in r.json()["tenants"] if t["tenant_id"] == SITE_A)
+    r2 = _signed_post(client, "/api/noxdock/tenants", {"q": name[:4]})
+    assert SITE_A in [t["tenant_id"] for t in r2.json()["tenants"]]
+    assert _signed_post(client, "/api/noxdock/tenants", {"q": "zzz-nothing-like-this"}).json()["tenants"] == []
