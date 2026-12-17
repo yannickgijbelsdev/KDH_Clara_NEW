@@ -254,3 +254,21 @@ def test_sign_in_on_own_account_from_noxdock(client, db, nx):
     assert client.get("/api/noxdock/login", params={"token": long}, follow_redirects=False).status_code == 401
     _run(db.users.update_one({"email": email}, {"$set": {"is_blocked": True}}))
     assert client.get("/api/noxdock/login", params={"token": tok(email)}, follow_redirects=False).status_code == 403
+
+
+def test_staff_password_sign_in_closed_once_linked(client, db, nx, monkeypatch):
+    import uuid as _u
+    from services.auth import hash_password
+    team = asyncio.run(db.teams.find_one({}, {"_id": 0, "id": 1})) or {"id": "t-test"}
+    uid = str(_u.uuid4())
+    asyncio.run(db.users.insert_one({"id": uid, "email": "lien@koodh.com", "name": "Lien", "role": "admin", "team_id": team["id"],
+                                     "password_hash": hash_password("Sterk-Wachtwoord-1"), "noxdock_linked": True,
+                                     "created_at": "2026-01-01T00:00:00+00:00"}))
+    h = {"X-Requested-With": "XMLHttpRequest"}
+    r = client.post("/api/auth/login", json={"email": "lien@koodh.com", "password": "Sterk-Wachtwoord-1"}, headers=h)
+    assert r.status_code == 403 and "Noxdock" in r.json()["detail"]
+    r = client.post("/api/auth/login", json={"email": "lien@koodh.com", "password": "fout"}, headers=h)
+    assert r.status_code == 401                                   # a wrong password says nothing about Noxdock
+    monkeypatch.delenv("NOXDOCK_SECRET")                          # without the Noxdock link nothing is closed
+    r = client.post("/api/auth/login", json={"email": "lien@koodh.com", "password": "Sterk-Wachtwoord-1"}, headers=h)
+    assert not (r.status_code == 403 and "Noxdock" in r.text)

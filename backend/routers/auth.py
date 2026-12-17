@@ -226,6 +226,10 @@ async def login(credentials: TwoFactorLoginRequest, request: Request, response: 
     # Koodh Support accounts from Noxdock only ever come in through a Noxdock ticket
     if user.get('is_noxdock_support'):
         raise HTTPException(status_code=401, detail="Invalid credentials")
+    # Koodh Support staff (a Clara account linked to a Noxdock colleague) sign in through Noxdock only
+    from services import noxdock as _NX
+    if _NX.enabled() and user.get('noxdock_linked'):
+        raise HTTPException(status_code=403, detail="Koodh Support staff sign in through Noxdock — open Clara from the app menu under the Noxdock logo")
 
     
     team = await db.teams.find_one({"id": user.get('team_id')}, {"_id": 0})
