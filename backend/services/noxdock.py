@@ -120,6 +120,19 @@ def read_sso(token: str) -> dict:
     return claims
 
 
+def read_login(token: str) -> dict:
+    """A colleague signing in on their OWN Clara account from Noxdock: one minute, one time (jti), audience noxdock-login."""
+    _, secret = config()
+    try:
+        claims = jwt.decode(token or "", secret, algorithms=["HS256"], audience="noxdock-login", issuer="noxdock",
+                            options={"require": ["exp", "iat", "jti", "email"]})
+    except jwt.PyJWTError:
+        raise HTTPException(status_code=401, detail="This sign-in link is invalid or expired — open Clara again from Noxdock")
+    if claims["exp"] - claims["iat"] > 120:
+        raise HTTPException(status_code=401, detail="This sign-in link is not valid")
+    return claims
+
+
 async def grant_active(grant_id: str, force: bool = False) -> bool:
     """Is this support grant still valid in Noxdock? Asked at most once a minute per grant."""
     now = time.time()

@@ -140,6 +140,39 @@ async def sso(token: str, request: Request):
     return resp
 
 
+@noxdock_router.get("/login")
+async def login_from_noxdock(token: str, request: Request):
+    """Sign in on your own Clara account with your Noxdock login (Noxdock's app menu). Only for Clara accounts that a
+    Noxdock colleague is linked to (noxdock_linked), never support accounts or blocked ones; each link works once."""
+    import re as _re
+    from pymongo.errors import DuplicateKeyError
+    from services.security.session_cookies import create_session, set_session_cookie
+    if not NX.enabled():
+        raise HTTPException(status_code=404, detail="Noxdock is not set up")
+    claims = NX.read_login(token)
+    await db.noxdock_logins.create_index("jti", unique=True)
+    try:
+        await db.noxdock_logins.insert_one({"jti": str(claims["jti"]), "email": str(claims["email"]).lower(), "at": datetime.now(timezone.utc).isoformat()})
+    except DuplicateKeyError:
+        raise HTTPException(status_code=401, detail="This sign-in link was already used — open Clara again from Noxdock")
+    email = str(claims["email"]).strip().lower()
+    user = await db.users.find_one({"email": {"$regex": f"^{_re.escape(email)}$", "$options": "i"}, "noxdock_linked": True,
+                                    "is_noxdock_support": {"$ne": True}}, {"_id": 0})
+    if not user or user.get("is_blocked") or user.get("is_active") is False:
+        raise HTTPException(status_code=403, detail="Your Noxdock account isn't linked to an active Clara account")
+    team_id = user.get("team_id") or ((await db.teams.find_one({}, {"_id": 0, "id": 1})) or {}).get("id", "")
+    session = await create_session(request, user, team_id, "noxdock_login")
+    from services.audit import log_action
+    try:
+        await log_action(action="Signed in with Noxdock", category="auth", user_id=user["id"], user_name=user.get("name", ""),
+                         user_email=user.get("email", ""), team_id=team_id, details={"staff": claims.get("sub")})
+    except Exception:  # noqa: BLE001
+        pass
+    resp = RedirectResponse(url="/", status_code=303)
+    set_session_cookie(resp, session)
+    return resp
+
+
 async def end_if_revoked(session: dict, user: dict) -> bool:
     """Called for every request of a Noxdock session. True = the rights ended (and are cleaned up)."""
     grant = session.get("noxdock_grant")

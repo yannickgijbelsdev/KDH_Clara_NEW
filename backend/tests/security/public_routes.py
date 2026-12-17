@@ -142,7 +142,8 @@ PUBLIC_ROUTES = {
     "/api/social/auth/{provider}/callback",
     "/api/support-tickets/files/{storage_path:path}",
     "/api/noxdock/files/{file_id}",      # ?auth= access token (same checks); only your own Noxdock ticket files
-    "/api/noxdock/sso",                  # signed 60-second hand-over from Noxdock + live grant check
+    "/api/noxdock/sso",
+    "/api/noxdock/login",                # signed one-time 60-second sign-in on your own (Noxdock-linked) account                  # signed 60-second hand-over from Noxdock + live grant check
     "/api/noxdock/sync",                 # status/dev mode from Noxdock, HMAC-signed with NOXDOCK_SECRET
     "/api/noxdock/accounts",             # which Clara accounts/sites belong to an e-mail; HMAC-signed with NOXDOCK_SECRET
     "/api/noxdock/tenants",              # Clara's environments for linking a Noxdock customer; HMAC-signed with NOXDOCK_SECRET

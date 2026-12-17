@@ -225,3 +225,32 @@ def test_noxdock_lists_clara_environments(client, tokens, db, nx):
     r2 = _signed_post(client, "/api/noxdock/tenants", {"q": name[:4]})
     assert SITE_A in [t["tenant_id"] for t in r2.json()["tenants"]]
     assert _signed_post(client, "/api/noxdock/tenants", {"q": "zzz-nothing-like-this"}).json()["tenants"] == []
+
+
+def test_sign_in_on_own_account_from_noxdock(client, db, nx):
+    import time as _t
+    import uuid as _u
+    import asyncio as _aio
+    _run = _aio.run
+    now = int(_t.time())
+
+    def tok(email, **kw):
+        c = {"aud": "noxdock-login", "iss": "noxdock", "email": email, "sub": "s1", "jti": _u.uuid4().hex, "iat": now, "exp": now + 60, **kw}
+        return jwt.encode(c, SECRET, algorithm="HS256")
+    email = "admin-a@example.test"
+    # not linked to a Noxdock colleague yet: refused
+    r = client.get("/api/noxdock/login", params={"token": tok(email)}, follow_redirects=False)
+    assert r.status_code == 403
+    _run(db.users.update_one({"email": email}, {"$set": {"noxdock_linked": True}}))
+    good = tok(email)
+    r = client.get("/api/noxdock/login", params={"token": good}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/" and "set-cookie" in r.headers
+    assert client.get("/api/noxdock/login", params={"token": good}, follow_redirects=False).status_code == 401   # once only
+    bad = jwt.encode({"aud": "noxdock-login", "iss": "noxdock", "email": email, "jti": "x", "iat": now, "exp": now + 60}, "wrong", algorithm="HS256")
+    assert client.get("/api/noxdock/login", params={"token": bad}, follow_redirects=False).status_code == 401
+    sso = jwt.encode({"aud": "noxdock-sso", "iss": "noxdock", "email": email, "jti": "y", "iat": now, "exp": now + 60}, SECRET, algorithm="HS256")
+    assert client.get("/api/noxdock/login", params={"token": sso}, follow_redirects=False).status_code == 401      # a support link is not a login
+    long = jwt.encode({"aud": "noxdock-login", "iss": "noxdock", "email": email, "jti": "z", "iat": now, "exp": now + 3600}, SECRET, algorithm="HS256")
+    assert client.get("/api/noxdock/login", params={"token": long}, follow_redirects=False).status_code == 401
+    _run(db.users.update_one({"email": email}, {"$set": {"is_blocked": True}}))
+    assert client.get("/api/noxdock/login", params={"token": tok(email)}, follow_redirects=False).status_code == 403
