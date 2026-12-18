@@ -1373,11 +1373,19 @@ def _compose_presenter_png(raw_avatars: list) -> bytes:
 
 
 def _square_avatar_png(data: bytes) -> bytes:
+    """Fit the whole avatar on a transparent 1024px square, never cropping it.
+
+    Presenter cutouts are often wider than tall (arms out) or taller than
+    wide. A centre crop cut sleeves and hands off at the sides, so the
+    photo is padded instead: a wide photo gets empty space above it (the
+    person keeps standing on the bottom edge), a tall photo gets empty
+    space left and right."""
     from PIL import Image
     img = Image.open(BytesIO(data)).convert("RGBA")
-    side = min(img.size)
-    left, top = (img.width - side) // 2, (img.height - side) // 2
-    img = img.crop((left, top, left + side, top + side)).resize((1024, 1024), Image.LANCZOS)
+    side = max(img.size)
+    square = Image.new("RGBA", (side, side), (0, 0, 0, 0))
+    square.paste(img, ((side - img.width) // 2, side - img.height))
+    img = square.resize((1024, 1024), Image.LANCZOS)
     buf = BytesIO()
     img.save(buf, format="PNG")
     return buf.getvalue()
@@ -1501,8 +1509,8 @@ async def get_show_presenter_composite(show_id: str):
 
 
 async def _build_single_presenter_image_response(presenter_ids: list[str], slot: int):
-    """Serve the Nth presenter's avatar as a 512×512 PNG (centered-cropped
-    to a square so grk.fm / player can embed it next to other slots).
+    """Serve the Nth presenter's avatar as a 1024×1024 PNG (the whole photo,
+    padded to a square so grk.fm / player can embed it next to other slots).
 
     Returns the transparent placeholder when the slot is empty, out of
     range (> MAX_PRESENTERS_IN_COMPOSITE), or the presenter has no avatar
@@ -1529,7 +1537,7 @@ async def _build_single_presenter_image_response(presenter_ids: list[str], slot:
             if resp.status_code != 200:
                 return _placeholder_image_response()
             data = resp.content
-        # Center-crop + 1024px resize off the event loop.
+        # Pad to a square + 1024px resize off the event loop.
         buf = BytesIO(await asyncio.to_thread(_square_avatar_png, data))
     except Exception:
         return _placeholder_image_response()
