@@ -1373,18 +1373,35 @@ def _compose_presenter_png(raw_avatars: list) -> bytes:
 
 
 def _square_avatar_png(data: bytes) -> bytes:
-    """Fit the whole avatar on a transparent 1024px square, never cropping it.
+    """Cut a 1024px square out of the avatar without cutting the person.
 
-    Presenter cutouts are often wider than tall (arms out) or taller than
-    wide. A centre crop cut sleeves and hands off at the sides, so the
-    photo is padded instead: a wide photo gets empty space above it (the
-    person keeps standing on the bottom edge), a tall photo gets empty
-    space left and right."""
+    Same square as before (the centre square of the photo), but when the
+    person sticks out of it (arms out on a wide photo, head or feet on a
+    tall one) the square grows just enough to hold the whole person, with
+    transparent padding where it runs past the photo. A wide photo is
+    padded on top only, so the person keeps standing on the bottom edge.
+    Empty transparent space beside the person never makes the square
+    bigger, so people stay as large as they can be."""
     from PIL import Image
     img = Image.open(BytesIO(data)).convert("RGBA")
-    side = max(img.size)
+    w, h = img.size
+    side = min(w, h)
+    # Where the person is: the opaque part of the cutout.
+    bbox = img.getchannel("A").point(lambda a: 255 if a > 16 else 0).getbbox()
+    if bbox:
+        left, top, right, bottom = bbox
+        # Sides: wide enough for arms and sleeves, with a little room.
+        cx = w / 2
+        side = max(side, int(2 * max(cx - left, right - cx) * 1.03 + 0.5))
+        # Top: tall enough that the head is not cut. The bottom may run off
+        # the square (the person stands on the bottom edge of the header).
+        if side < h:
+            side = max(side, h - 2 * top + int(0.03 * h))
+    x0 = (w - side) // 2
+    # Wider than the photo is tall: add the room above, feet stay at the bottom.
+    y0 = h - side if side >= h else (h - side) // 2
     square = Image.new("RGBA", (side, side), (0, 0, 0, 0))
-    square.paste(img, ((side - img.width) // 2, side - img.height))
+    square.paste(img, (-x0, -y0))
     img = square.resize((1024, 1024), Image.LANCZOS)
     buf = BytesIO()
     img.save(buf, format="PNG")
@@ -1509,8 +1526,9 @@ async def get_show_presenter_composite(show_id: str):
 
 
 async def _build_single_presenter_image_response(presenter_ids: list[str], slot: int):
-    """Serve the Nth presenter's avatar as a 1024×1024 PNG (the whole photo,
-    padded to a square so grk.fm / player can embed it next to other slots).
+    """Serve the Nth presenter's avatar as a 1024×1024 PNG (the centre square,
+    widened where needed so the person is never cut), so grk.fm / player
+    can embed it next to other slots.
 
     Returns the transparent placeholder when the slot is empty, out of
     range (> MAX_PRESENTERS_IN_COMPOSITE), or the presenter has no avatar
@@ -1537,7 +1555,7 @@ async def _build_single_presenter_image_response(presenter_ids: list[str], slot:
             if resp.status_code != 200:
                 return _placeholder_image_response()
             data = resp.content
-        # Pad to a square + 1024px resize off the event loop.
+        # Square cut (never through the person) + 1024px resize off the event loop.
         buf = BytesIO(await asyncio.to_thread(_square_avatar_png, data))
     except Exception:
         return _placeholder_image_response()
