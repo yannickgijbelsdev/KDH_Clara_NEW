@@ -94,11 +94,11 @@ export default function KoodhQueueBar({ load, open, photos = false }) {
   const go = (path) => { setList(false); open(path, data.noxdock_url); };
 
   return createPortal(
-    <div className={`fixed z-[96] top-3 [.clara-dev-on_&]:top-[68px] left-1/2 -translate-x-1/2 ${collapsed ? 'w-auto' : 'w-[calc(100vw-32px)] max-w-[880px]'}`} data-testid="support-queue-bar">
+    <div className={`fixed z-[96] top-3 [.clara-dev-on_&]:top-[68px] left-1/2 -translate-x-1/2 ${collapsed ? 'w-auto' : 'w-auto xl:w-[calc(100vw-32px)] max-w-[880px]'}`} data-testid="support-queue-bar">
       <div className="rounded-full bg-white clara-soft shadow-[0_18px_50px_rgba(16,24,40,0.16)] pl-2 pr-2 py-2 flex items-center gap-3">
         <button type="button" onClick={() => (collapsed ? setCollapse(false) : go('/'))}
-          className="shrink-0 h-8 px-3 rounded-full text-[11px] font-semibold inline-flex items-center gap-1.5 bg-[#004cb4]/10 text-[#004cb4] hover:bg-[#004cb4]/15">
-          <KoodhMark className="w-3.5 h-3.5" />Koodh Support Queue
+          title="Koodh Support Queue" className="shrink-0 h-8 px-3 rounded-full text-[11px] font-semibold inline-flex items-center gap-1.5 bg-[#004cb4]/10 text-[#004cb4] hover:bg-[#004cb4]/15">
+          <KoodhMark className="w-3.5 h-3.5" /><span className="hidden xl:inline">Koodh Support Queue</span>
         </button>
         <span className="shrink-0 font-mono text-[13px] font-semibold text-zinc-800 tabular-nums" title={`${LABEL[me.status]} since`} data-testid="support-queue-bar-timer">{since}</span>
         <span className="shrink-0 h-8 px-3 rounded-full bg-zinc-100 text-zinc-700 text-xs font-medium inline-flex items-center gap-1.5" data-testid="support-queue-bar-status"
@@ -130,7 +130,7 @@ export default function KoodhQueueBar({ load, open, photos = false }) {
                 {stats.calls} call{stats.calls === 1 ? '' : 's'} ringing
               </button>
             )}
-            <div className="min-w-0 flex-1 hidden lg:flex items-center justify-end">
+            <div className="min-w-0 flex-1 hidden xl:flex items-center justify-end">
               {on.length > 0 ? (
                 <div className="flex items-center -space-x-1.5" data-testid="support-queue-bar-colleagues">
                   {on.slice(0, 5).map((p) => <span key={p.id} title={`${p.name} · ${LABEL[p.status]}`} className="ring-2 ring-white rounded-full"><Avatar p={p} photos={photos} /></span>)}
@@ -140,8 +140,7 @@ export default function KoodhQueueBar({ load, open, photos = false }) {
             </div>
           </>
         )}
-        {!collapsed && <span className="flex-1 lg:hidden" />}
-        <button type="button" onClick={() => setCollapse(!collapsed)} className="shrink-0 w-8 h-8 rounded-full flex items-center justify-center text-zinc-400 hover:bg-zinc-100"
+                <button type="button" onClick={() => setCollapse(!collapsed)} className="shrink-0 w-8 h-8 rounded-full flex items-center justify-center text-zinc-400 hover:bg-zinc-100"
           aria-label={collapsed ? 'Expand' : 'Make smaller'} title={collapsed ? 'Expand' : 'Make smaller'}>
           {collapsed ? <Chevron /> : <Cross />}
         </button>
