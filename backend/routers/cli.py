@@ -260,7 +260,7 @@ async def execute_command(cmd: CLICommand, request: Request, current_user: dict 
         elif command == "/users sessions":
             return await _cmd_users_sessions(sid)
         elif command.startswith("/users search "):
-            return await _cmd_users_search(sid, command[14:].strip())
+            return await _cmd_users_search(sid, command[14:].strip(), site_only=not is_admin)
         elif command.startswith("/users reset-role "):
             parts = command[18:].strip().split()
             if len(parts) < 2:
@@ -283,7 +283,9 @@ async def execute_command(cmd: CLICommand, request: Request, current_user: dict 
             return await _cmd_firewall_unblock(sid, command[18:].strip())
         elif command == "/firewall blocked":
             return await _cmd_firewall_blocked(sid)
-        # ZeroTier Guard
+        # ZeroTier Guard: one setting for the whole platform, so never through a site's CLI access
+        elif command.startswith("/zt-guard") and not is_admin:
+            return {"output": "Error: the ZeroTier guard is managed by Koodh network admins.", "type": "error"}
         elif command == "/zt-guard status":
             return await _cmd_zt_guard_status()
         elif command == "/zt-guard enable":
@@ -1030,10 +1032,16 @@ async def _cmd_users_sessions(sid):
     return {"output": "\n".join(lines), "type": "success"}
 
 
-async def _cmd_users_search(sid, query):
-    q = query.lower()
+async def _cmd_users_search(sid, query, site_only: bool = True):
+    import re
+    q = re.escape(query.lower())
+    scope = {}
+    if site_only:
+        # A site's CLI only finds the people of that site, not every customer's
+        members = await db.main_site_users.find({"main_site_id": sid}, {"_id": 0, "user_id": 1}).to_list(5000)
+        scope = {"id": {"$in": [m["user_id"] for m in members]}}
     users = await db.users.find(
-        {"$or": [
+        {**scope, "$or": [
             {"name": {"$regex": q, "$options": "i"}},
             {"email": {"$regex": q, "$options": "i"}}
         ]},

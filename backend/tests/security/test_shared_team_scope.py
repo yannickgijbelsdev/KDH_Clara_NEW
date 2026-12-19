@@ -93,3 +93,12 @@ def test_task_boards_of_another_site_stay_closed(client, db, tokens):
     assert asyncio.run(db.task_columns.count_documents({"board_id": "board-b"})) == 1
     hb = auth(tokens["member_b"], SITE_B)
     assert client.put("/api/task-boards/boards/board-b/tasks/task-b", json={"title": "ok"}, headers=hb).json()["title"] == "ok"
+
+
+def test_site_cli_access_does_not_reach_platform_settings(client, db, tokens):
+    asyncio.run(db.cli_access.insert_one({"id": "c1", "user_id": "admin-a", "main_site_id": SITE_A, "status": "approved"}))
+    h = auth(tokens["admin_a"], SITE_A)
+    r = client.post("/api/cli/execute", json={"command": "/zt-guard disable", "main_site_id": SITE_A}, headers=h)
+    assert r.json()["type"] == "error" and "network admins" in r.json()["output"]
+    r = client.post("/api/cli/execute", json={"command": "/users search example", "main_site_id": SITE_A}, headers=h)
+    assert "member-b" not in r.json()["output"].lower() and "admin a" in r.json()["output"].lower()
