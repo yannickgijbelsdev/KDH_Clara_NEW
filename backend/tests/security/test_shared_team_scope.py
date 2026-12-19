@@ -1,0 +1,56 @@
+"""Every customer shares one team (registration is bootstrap-only and invites
+copy the inviter's team), so a team_id match is never a tenant boundary.
+These tests cover the routes where that used to be the only check."""
+import asyncio
+
+from helpers import SITE_A, SITE_B, auth
+
+
+def _shared_team(db):
+    asyncio.run(db.users.update_many({}, {"$set": {"team_id": "team-1"}}))
+    # admin-a was invited as admin, so the account-wide role is admin too
+    asyncio.run(db.users.update_one({"id": "admin-a"}, {"$set": {"role": "admin"}}))
+    asyncio.run(db.users.insert_one({"id": "new-b", "email": "new-b@example.test", "name": "New B", "role": "editor",
+                                     "team_id": "team-1", "temp_password": "TEMP-PW", "created_at": "2026-01-01"}))
+    asyncio.run(db.main_site_users.insert_one({"user_id": "new-b", "main_site_id": SITE_B, "role": "editor"}))
+
+
+def test_site_admin_without_site_header_cannot_manage_other_customers_people(client, db, tokens):
+    _shared_team(db)
+    h = auth(tokens["admin_a"])
+    assert client.get("/api/users/invite/new-b/password", headers=h).status_code == 404
+    assert client.put("/api/users/member-b/role", json={"role": "admin"}, headers=h).status_code == 404
+    assert client.put("/api/users/new-b/password", json={"password": "Nieuw-wachtwoord-1"}, headers=h).status_code == 404
+    assert client.put("/api/users/new-b", json={"email": "attacker@example.test"}, headers=h).status_code == 404
+    ids = [u["id"] for u in client.get("/api/users", headers=h).json()]
+    assert "member-b" not in ids and "new-b" not in ids and "admin-a" in ids
+
+
+def test_site_admin_cannot_manage_a_network_admin_on_their_site(client, db, tokens):
+    _shared_team(db)
+    asyncio.run(db.main_site_users.insert_one({"user_id": "net-admin", "main_site_id": SITE_A, "role": "admin"}))
+    r = client.put("/api/users/net-admin", json={"name": "x"}, headers=auth(tokens["admin_a"], SITE_A))
+    assert r.status_code == 404
+
+
+def test_form_pages_of_another_customer_stay_closed(client, db, tokens):
+    _shared_team(db)
+    asyncio.run(db.sites.insert_one({"id": "form-b", "slug": "contact", "name": "Contact", "team_id": "team-1",
+                                     "main_site_id": SITE_B}))
+    asyncio.run(db.site_submissions.insert_one({"id": "s1", "site_id": "form-b", "data": {"email": "x@example.test"}}))
+    for token in ("admin_a", "editor_a"):
+        h = auth(tokens[token])
+        assert client.get("/api/sites/form-b/submissions", headers=h).status_code == 404
+        assert client.get("/api/sites/form-b", headers=h).status_code == 404
+        assert "form-b" not in str(client.get("/api/sites", headers=h).json())
+    assert client.delete("/api/sites/form-b", headers=auth(tokens["admin_a"])).status_code == 404
+    assert asyncio.run(db.sites.find_one({"id": "form-b"})) is not None
+    # The people of site B still reach it
+    assert client.get("/api/sites/form-b/submissions", headers=auth(tokens["member_b"])).status_code == 200
+
+
+def test_site_admin_cannot_point_wordpress_at_internal_addresses(client, db, tokens):
+    r = client.post("/api/wordpress/sites", headers=auth(tokens["admin_a"], SITE_A),
+                    json={"name": "x", "wp_base_url": "http://127.0.0.1:27017", "username": "u", "app_password": "p"})
+    assert r.status_code in (400, 403), r.text
+    assert asyncio.run(db.wordpress_sites.count_documents({})) == 0
