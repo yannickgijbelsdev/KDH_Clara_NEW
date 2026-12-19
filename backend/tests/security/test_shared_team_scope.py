@@ -54,3 +54,24 @@ def test_site_admin_cannot_point_wordpress_at_internal_addresses(client, db, tok
                     json={"name": "x", "wp_base_url": "http://127.0.0.1:27017", "username": "u", "app_password": "p"})
     assert r.status_code in (400, 403), r.text
     assert asyncio.run(db.wordpress_sites.count_documents({})) == 0
+
+
+def test_xml_imports_and_agent_keys_stay_on_their_site(client, db, tokens):
+    asyncio.run(db.xml_imports.insert_one({"id": "imp-b", "main_site_id": SITE_B, "file_name": "b.xml",
+                                           "xml_path": "x", "upload_date": "2026-01-01"}))
+    asyncio.run(db.xml_api_keys.insert_one({"id": "key-b", "main_site_id": SITE_B, "key_hash": "h", "active": True}))
+    h = auth(tokens["admin_a"])
+    assert client.get("/api/xml-imports", headers=h).status_code == 403
+    assert client.get("/api/xml-imports", params={"main_site_id": SITE_B}, headers=h).status_code == 403
+    for path in ("/api/xml-imports/imp-b", "/api/xml-imports/imp-b/preview"):
+        assert client.get(path, headers=h).status_code == 404
+    assert client.delete("/api/xml-imports/imp-b", headers=h).status_code == 404
+    assert client.post("/api/xml-imports/api-keys", json={"name": "x", "main_site_id": SITE_B}, headers=h).status_code == 403
+    assert client.get("/api/xml-imports/api-keys", params={"main_site_id": SITE_B}, headers=h).status_code == 403
+    assert client.delete("/api/xml-imports/api-keys/key-b", headers=h).status_code == 403
+    assert asyncio.run(db.xml_api_keys.find_one({"id": "key-b"}))["active"] is True
+    # The people of site B still work with them
+    hb = auth(tokens["member_b"], SITE_B)
+    assert client.get("/api/xml-imports", headers=hb).json()["total"] == 1
+    assert client.get("/api/xml-imports/imp-b", headers=hb).status_code == 200
+    assert client.post("/api/xml-imports/api-keys", json={"name": "x", "main_site_id": SITE_B}, headers=hb).status_code == 200
