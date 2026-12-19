@@ -97,5 +97,22 @@ def test_env_admin_cannot_move_site_out_of_scope(client, tokens):
 
 def test_env_admin_cannot_create_site_in_other_environment(client, tokens):
     r = client.post("/api/main-sites", headers=auth(tokens["network_admin"]),
-                    json={"name": "New", "slug": "new-site", "environment_id": "env-other"})
+                    json={"name": "New", "slug": "new-site", "environment_id": "env-other", "subscription": "content"})
     assert r.status_code == 403
+
+
+
+def test_new_site_must_be_a_clara_subscription(client, tokens):
+    h = auth(tokens["network_admin"])
+    r = client.post("/api/main-sites", headers=h, json={"name": "Server", "slug": "sub-none", "site_type": "server"})
+    assert r.status_code == 400 and "Clara subscription" in r.json()["detail"]
+    r = client.post("/api/main-sites", headers=h, json={"name": "Radio X", "slug": "sub-radio", "subscription": "radio",
+                                                         "site_type": "server", "enabled_features": ["xml_imports"]})
+    assert r.status_code == 200, r.text
+    site = r.json()
+    assert site["site_type"] == "radio" and site["subscription"] == "radio"
+    assert "shows" in site["enabled_features"] and "xml_imports" not in site["enabled_features"]
+    r = client.post("/api/main-sites", headers=h, json={"name": "Net", "slug": "sub-monitor", "subscription": "monitor"})
+    assert r.status_code == 200 and r.json()["site_type"] == "technical" and "zerotier" in r.json()["enabled_features"]
+    r = client.post("/api/main-sites", headers=h, json={"name": "Web", "slug": "sub-content", "subscription": "content"})
+    assert r.status_code == 200 and r.json()["site_type"] == "external_host" and "content_library" in r.json()["enabled_features"]

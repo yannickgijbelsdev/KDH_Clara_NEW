@@ -11,7 +11,7 @@ from database import db, ROOT_DIR
 from models.main_sites import (
     MainSiteCreate, MainSiteUpdate, MainSiteResponse, MainSiteListResponse,
     MainSiteUserCreate, MainSiteUserUpdate, MainSiteUserResponse,
-    AvailableFeaturesResponse, AVAILABLE_FEATURES, RETIRED_FEATURES
+    AvailableFeaturesResponse, AVAILABLE_FEATURES, RETIRED_FEATURES, SUBSCRIPTIONS
 )
 from services.auth import get_current_user
 from services.audit import log_action
@@ -196,6 +196,15 @@ async def create_main_site(
     if not all(c.isalnum() or c == '-' for c in slug):
         raise HTTPException(status_code=400, detail="URL may only contain letters, numbers, and hyphens")
     
+    # A new site is always one of the Clara subscriptions; the subscription sets its type and features
+    plan = SUBSCRIPTIONS.get((data.subscription or "").lower())
+    if not plan:
+        raise HTTPException(status_code=400, detail="Choose a Clara subscription: Clara Content, Clara Radio or Clara Monitor")
+    data.subscription = (data.subscription or "").lower()
+    data.site_type = plan["site_type"]
+    data.enabled_features = list(plan["features"])
+    data.linked_main_site_id = None
+
     # Validate enabled features
     data.enabled_features = [f for f in data.enabled_features if f not in RETIRED_FEATURES]
     valid_feature_ids = [f["id"] for f in AVAILABLE_FEATURES]
@@ -228,6 +237,7 @@ async def create_main_site(
         "require_2fa": data.require_2fa,
         "clara_enterprise": data.clara_enterprise if current_user.get('is_system_admin') else False,
         "environment_id": data.environment_id,
+        "subscription": data.subscription,
         "created_at": now,
         "updated_at": now
     }
@@ -253,7 +263,7 @@ async def create_main_site(
     )
 
     # Log and notify system admin
-    type_label = {"server": "Server Site", "technical": "Technical Site", "task_scheduler": "Clara Tasks", "wp_security": "WP Security Site"}.get(data.site_type, "Main Site")
+    type_label = plan["name"]
     asyncio.create_task(log_action(
         action=f"{type_label} Created",
         category="system",

@@ -61,6 +61,21 @@ AVAILABLE_FEATURES = [
 RETIRED_FEATURES = {"clara_custom"}
 
 
+# The Clara subscriptions Koodh sells (see koodh.com). A new main site is always one of these: the subscription
+# decides the site type and the features. Clara Frames and Clara Campaigns are their own apps.
+SUBSCRIPTIONS = {
+    "content": {"name": "Clara Content", "site_type": "external_host",
+                "features": ["content_library", "media_library", "content_approval", "trash", "sites", "wordpress",
+                             "team_settings", "firewall", "activity_logs"]},
+    "radio": {"name": "Clara Radio", "site_type": "radio",
+              "features": ["shows", "calendar", "show_management", "content_library", "media_library", "content_approval", "trash",
+                           "team_chat", "rds_settings", "rds_builder", "rds_monitor", "call_studio", "wordpress",
+                           "team_settings", "firewall", "activity_logs"]},
+    "monitor": {"name": "Clara Monitor", "site_type": "technical",
+                "features": ["zerotier", "team_settings", "firewall", "activity_logs"]},
+}
+
+
 class MainSiteCreate(BaseModel):
     """Model for creating a new main site."""
     name: str
@@ -73,6 +88,7 @@ class MainSiteCreate(BaseModel):
     environment_id: Optional[str] = None  # Assign to specific environment
     require_2fa: bool = False  # Require 2FA for all users of this site
     clara_enterprise: bool = False  # Enable Clara Enterprise features
+    subscription: Optional[str] = None  # required: "content", "radio" or "monitor" (SUBSCRIPTIONS)
 
 
 class MainSiteUpdate(BaseModel):
@@ -115,6 +131,7 @@ class MainSiteResponse(BaseModel):
     updated_at: Optional[str] = None
     pending_setup: bool = False
     pending_setup_steps: List[str] = []
+    subscription: Optional[str] = None
 
 
 class MainSiteListResponse(BaseModel):

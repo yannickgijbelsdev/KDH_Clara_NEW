@@ -15,8 +15,9 @@ LICENSE_ADMIN_EMAIL = "clara.license@koodh.com"
 BRUSSELS_TZ = ZoneInfo("Europe/Brussels")
 
 SITE_TYPE_LABELS = {
-    "radio": "Standard",
-    "technical": "Technical",
+    "radio": "Clara Radio",
+    "technical": "Clara Monitor",
+    "external_host": "Clara Content",
     "server": "Server",
     "task_scheduler": "Tasks",
 }

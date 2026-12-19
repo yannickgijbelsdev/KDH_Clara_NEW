@@ -466,19 +466,14 @@ export default function NetworkDashboard() {
   };
 
   // Package definitions for the creation wizard
+  // Only the Clara subscriptions Koodh sells (the server checks it too). Clara Frames and Clara Campaigns have their own app.
   const PACKAGES = [
-    { type: 'radio', name: 'Radio', icon: Radio, color: 'orange', desc: 'Shows, Content, Streaming & RDS',
-      features: ['shows', 'calendar', 'show_management', 'content_library', 'media_library', 'content_approval', 'trash', 'team_chat', 'rds_settings', 'rds_builder', 'rds_monitor', 'call_studio', 'rundown', 'support_tickets', 'team_settings', 'firewall', 'activity_logs', 'wordpress'] },
-    { type: 'task_scheduler', name: 'Tasks', icon: LayoutGrid, color: 'violet', desc: 'Kanban boards & task management',
-      features: ['task_boards', 'team_settings', 'firewall', 'activity_logs'] },
-    { type: 'server', name: 'Virtual Datacenter', icon: HardDrive, color: 'blue', desc: 'XML imports, Canva & Radioplayer',
-      features: ['xml_imports', 'server_api_keys', 'canva_director', 'radioplayer', 'team_settings', 'firewall', 'activity_logs'] },
-    { type: 'technical', name: 'Data Connection', icon: Network, color: 'emerald', desc: 'ZeroTier network integration',
+    { type: 'external_host', subscription: 'content', name: 'Clara Content', icon: ExternalLink, color: 'cyan', desc: 'Manage a website: news, pages and photos',
+      features: ['content_library', 'media_library', 'content_approval', 'trash', 'sites', 'wordpress', 'team_settings', 'firewall', 'activity_logs'] },
+    { type: 'radio', subscription: 'radio', name: 'Clara Radio', icon: Radio, color: 'orange', desc: 'Shows, rundowns, RDS and the station website',
+      features: ['shows', 'calendar', 'show_management', 'content_library', 'media_library', 'content_approval', 'trash', 'team_chat', 'rds_settings', 'rds_builder', 'rds_monitor', 'call_studio', 'wordpress', 'team_settings', 'firewall', 'activity_logs'] },
+    { type: 'technical', subscription: 'monitor', name: 'Clara Monitor', icon: Network, color: 'emerald', desc: 'Keep an eye on a ZeroTier network and its devices',
       features: ['zerotier', 'team_settings', 'firewall', 'activity_logs'] },
-    { type: 'external_host', name: 'External Host', icon: ExternalLink, color: 'cyan', desc: 'WordPress & content management',
-      features: ['content_library', 'media_library', 'content_approval', 'trash', 'team_settings', 'firewall', 'wordpress', 'activity_logs'] },
-    { type: 'wp_security', name: 'WP Security', icon: Shield, color: 'red', desc: 'WordPress firewall, WAF & brute force protection',
-      features: ['wp_security_dashboard', 'wp_waf_rules', 'wp_ip_blocklist', 'wp_login_protection', 'team_settings', 'firewall', 'activity_logs'] },
   ];
   const PACKAGE_COLORS = { orange: 'bg-[#7380b6]/20 border-[#7380b6]/50 text-[#7380b6]', violet: 'bg-violet-500/20 border-violet-500/50 text-violet-400', blue: 'bg-blue-500/20 border-blue-500/50 text-blue-400', emerald: 'bg-emerald-500/20 border-emerald-500/50 text-emerald-400', cyan: 'bg-cyan-500/20 border-cyan-500/50 text-cyan-400', red: 'bg-[#7380b6]/20 border-[#7380b6]/50 text-[#7380b6]' };
   const PACKAGE_ICON_COLORS = { orange: 'text-[#7380b6]', violet: 'text-violet-400', blue: 'text-blue-400', emerald: 'text-emerald-400', cyan: 'text-cyan-400', red: 'text-[#7380b6]' };
@@ -620,6 +615,7 @@ export default function NetworkDashboard() {
       const submitData = {
         ...formData,
         enabled_features: pkg ? pkg.features : formData.enabled_features,
+        subscription: pkg?.subscription,
       };
       if (!submitData.linked_main_site_id) delete submitData.linked_main_site_id;
       if (selectedEnvId) submitData.environment_id = selectedEnvId;

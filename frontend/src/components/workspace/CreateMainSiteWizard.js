@@ -37,12 +37,16 @@ import { toast } from 'sonner';
 
 const API = process.env.REACT_APP_BACKEND_URL;
 
+/* The Clara subscriptions Koodh sells. A new site is always one of these (the server checks it too):
+   Clara Content (websites), Clara Radio (radio and broadcast) and Clara Monitor (ZeroTier).
+   Clara Frames and Clara Campaigns are their own apps. `id` is the site type, `subscription` what is sent. */
 const SITE_TYPES = [
-  { id: 'radio',          icon: Radio,       label: 'Radio Station',     desc: 'Shows, calendar, content library, RDS',    color: '#7380b6', features: ['shows', 'calendar', 'content_library', 'media_library', 'team_chat', 'rds_settings'], optionalFeatures: [] },
-  { id: 'server',         icon: HardDrive,   label: 'Virtual Datacenter', desc: 'XML imports, Canva, Radioplayer',      color: '#3b82f6', features: ['team_settings'], optionalFeatures: ['xml_imports', 'server_api_keys', 'canva_director', 'radioplayer'] },
-  { id: 'task_scheduler', icon: LayoutGrid,  label: 'Task Manager',      desc: 'Task boards, project management',          color: '#8b5cf6', features: ['task_boards', 'team_settings'], optionalFeatures: [] },
-  { id: 'technical',      icon: Network,     label: 'Data Connection',   desc: 'ZeroTier networking, data connections',     color: '#10b981', features: ['zerotier', 'team_settings'], optionalFeatures: [] },
-  { id: 'custom',         icon: Plug,        label: 'Custom',            desc: 'Clean slate — pick exactly the features you need', color: '#7c1ac8', features: ['team_settings'], optionalFeatures: ['shows', 'calendar', 'content_library', 'media_library', 'team_chat', 'rds_settings', 'rds', 'sites', 'wordpress', 'task_boards', 'zerotier', 'xml_imports', 'server_api_keys', 'canva_director', 'radioplayer', 'clara_publish', 'firewall', 'activity_logs', 'trash'] },
+  { id: 'external_host', subscription: 'content', icon: Globe,   label: 'Clara Content', desc: 'Manage a website: news, pages and photos', color: '#0ea5e9',
+    features: ['content_library', 'media_library', 'content_approval', 'trash', 'sites', 'wordpress', 'team_settings', 'firewall', 'activity_logs'], optionalFeatures: [] },
+  { id: 'radio',         subscription: 'radio',   icon: Radio,   label: 'Clara Radio',   desc: 'Shows, rundowns, RDS and the station website', color: '#7380b6',
+    features: ['shows', 'calendar', 'show_management', 'content_library', 'media_library', 'content_approval', 'trash', 'team_chat', 'rds_settings', 'rds_builder', 'rds_monitor', 'call_studio', 'wordpress', 'team_settings', 'firewall', 'activity_logs'], optionalFeatures: [] },
+  { id: 'technical',     subscription: 'monitor', icon: Network, label: 'Clara Monitor', desc: 'Keep an eye on a ZeroTier network and its devices', color: '#10b981',
+    features: ['zerotier', 'team_settings', 'firewall', 'activity_logs'], optionalFeatures: [] },
 ];
 
 /* ── Optional feature details (server + custom) ── */
@@ -69,13 +73,13 @@ const OPTIONAL_FEATURE_INFO = {
   trash:            { icon: Plug,      label: 'Trash',              desc: 'Soft-delete recovery bin',              color: '#71717a' },
 };
 
-const MAIN_SITE_STEPS = ['Choosing a server', 'Features', 'Details', 'Admin', 'Security', 'Deploying'];
+const MAIN_SITE_STEPS = ['Subscription', 'Features', 'Details', 'Admin', 'Security', 'Deploying'];
 
 /* ── Step 1: Choose Server ── */
 const StepEnvironment = ({ selected, onSelect }) => (
   <div>
-    <h2 className="text-xl font-bold text-zinc-900 mb-1">Choose your Clara server</h2>
-    <p className="text-sm text-zinc-500 mb-4">Select the type of server rack you want to deploy.</p>
+    <h2 className="text-xl font-bold text-zinc-900 mb-1">Choose the Clara subscription</h2>
+    <p className="text-sm text-zinc-500 mb-4">A new Clara is always one of the subscriptions Koodh sells. Clara Frames and Clara Campaigns have their own app.</p>
     <div className="grid grid-cols-2 lg:grid-cols-3 gap-2.5">
       {SITE_TYPES.map(type => {
         const Icon = type.icon;
@@ -1086,7 +1090,7 @@ export default function CreateMainSiteWizard({ open, onClose, onCreated, token, 
 
   // Dynamic step mapping
   const getActualSteps = () => {
-    const steps = ['Choosing a server'];
+    const steps = ['Subscription'];
     if (hasOptionalFeatures) steps.push('Features');
     steps.push('Details');
     if (isRadioType) steps.push('Stations');
@@ -1140,7 +1144,7 @@ export default function CreateMainSiteWizard({ open, onClose, onCreated, token, 
     // Start the actual API call immediately in the background
     const envId = selectedEnvId || environments?.[0]?.id;
     const body = {
-      name, slug, site_type: siteType,
+      name, slug, site_type: siteType, subscription: typeConfig?.subscription,
       environment_id: envId,
       enabled_features: features,
       require_2fa: require2FA,
@@ -1254,7 +1258,7 @@ export default function CreateMainSiteWizard({ open, onClose, onCreated, token, 
   };
 
   const canNext = () => {
-    if (stepName === 'Choosing a server') return !!siteType;
+    if (stepName === 'Subscription') return !!siteType;
     if (stepName === 'Features') return true;
     if (stepName === 'Details') return name.trim().length > 0 && slug.trim().length > 0;
     if (stepName === 'Stations') return true; // stations are optional
@@ -1339,7 +1343,7 @@ export default function CreateMainSiteWizard({ open, onClose, onCreated, token, 
               exit={{ opacity: 0, x: -20 }}
               transition={{ duration: 0.25 }}
             >
-              {stepName === 'Choosing a server' && <StepEnvironment selected={siteType} onSelect={(type) => { setSiteType(type); setSelectedOptionalFeatures([]); setRdsStations([]); setZtConfig({ api_token: '', network_id: '' }); setWpConfig({ name: '', wp_base_url: '', username: '', app_password: '', default_post_type: 'post', default_publish_status: 'draft' }); }} />}
+              {stepName === 'Subscription' && <StepEnvironment selected={siteType} onSelect={(type) => { setSiteType(type); setSelectedOptionalFeatures([]); setRdsStations([]); setZtConfig({ api_token: '', network_id: '' }); setWpConfig({ name: '', wp_base_url: '', username: '', app_password: '', default_post_type: 'post', default_publish_status: 'draft' }); }} />}
               {stepName === 'Features' && <StepFeatures siteType={siteType} selectedFeatures={selectedOptionalFeatures} onToggleFeature={toggleOptionalFeature} />}
               {stepName === 'Details' && <StepDetails name={name} slug={slug} onNameChange={setName} onSlugChange={setSlug} siteType={siteType} />}
               {stepName === 'Stations' && <StepStations stations={rdsStations} onStationsChange={setRdsStations} />}
