@@ -75,3 +75,21 @@ def test_xml_imports_and_agent_keys_stay_on_their_site(client, db, tokens):
     assert client.get("/api/xml-imports", headers=hb).json()["total"] == 1
     assert client.get("/api/xml-imports/imp-b", headers=hb).status_code == 200
     assert client.post("/api/xml-imports/api-keys", json={"name": "x", "main_site_id": SITE_B}, headers=hb).status_code == 200
+
+
+def test_task_boards_of_another_site_stay_closed(client, db, tokens):
+    asyncio.run(db.task_boards.insert_one({"id": "board-b", "main_site_id": SITE_B, "name": "B"}))
+    asyncio.run(db.task_columns.insert_one({"id": "col-b", "board_id": "board-b", "main_site_id": SITE_B, "name": "To Do"}))
+    asyncio.run(db.tasks.insert_one({"id": "task-b", "board_id": "board-b", "column_id": "col-b", "main_site_id": SITE_B,
+                                     "title": "B secret", "comments": [], "attachments": []}))
+    asyncio.run(db.task_boards.insert_one({"id": "board-a", "main_site_id": SITE_A, "name": "A"}))
+    h = auth(tokens["admin_a"], SITE_A)
+    assert client.delete("/api/task-boards/boards/board-b", headers=h).status_code == 404
+    assert client.delete("/api/task-boards/boards/board-b/columns/col-b", headers=h).status_code == 404
+    r = client.put("/api/task-boards/boards/board-a/tasks/task-b", json={}, headers=h)
+    assert "B secret" not in r.text
+    assert client.post("/api/task-boards/boards/board-b/tasks/task-b/comments", json={"text": "x"}, headers=h).status_code == 404
+    assert asyncio.run(db.tasks.count_documents({"board_id": "board-b"})) == 1
+    assert asyncio.run(db.task_columns.count_documents({"board_id": "board-b"})) == 1
+    hb = auth(tokens["member_b"], SITE_B)
+    assert client.put("/api/task-boards/boards/board-b/tasks/task-b", json={"title": "ok"}, headers=hb).json()["title"] == "ok"
