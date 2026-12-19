@@ -275,6 +275,10 @@ class Clara_Radio_Schedule {
         }
         
         $station = $station ?: $default_station;
+        // Shortcode attributes come from post authors: only known stations go into the API path
+        if (!in_array($station, array('mfy', 'grk', 'both'), true)) {
+            $station = in_array($default_station, array('mfy', 'grk', 'both'), true) ? $default_station : 'both';
+        }
         $cache_key = 'clara_schedule_' . $station;
         $cache_duration = isset($this->options['cache_duration']) ? absint($this->options['cache_duration']) : 5;
         
