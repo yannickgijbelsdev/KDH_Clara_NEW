@@ -709,12 +709,14 @@ async def tool_update_article(user: dict, args: dict) -> Any:
         update["featured_image.photo_credit"] = args["image_credit"].strip()[:200]
     if args.get("category") is not None:
         update["category_id"] = await _category_id(site, args["category"])
+        if update["category_id"] != item.get("category_id"):
+            update.update(is_pinned=None, pinned_at=None)  # a pin belongs to one category (None sorts as unpinned)
     if not update:
         raise ToolError("Nothing to change: pass title, body, excerpt, category, image_url or image_credit.")
     update.update(updated_at=datetime.now(timezone.utc).isoformat(), last_edited_by=user["id"], last_edited_via="mcp")
     await db.content_items.update_one({"id": item["id"]}, {"$set": update})
     return {"id": item["id"], "status": item.get("status"), "changed": [k.split(".")[0] for k in update
-                                                                      if k not in ("updated_at", "last_edited_by", "last_edited_via")]}
+                                                                      if k not in ("updated_at", "last_edited_by", "last_edited_via", "is_pinned", "pinned_at")]}
 
 
 STYLE_TAGS = {"bold": "strong", "italic": "em", "underline": "u", "strike": "s", "link": "a"}

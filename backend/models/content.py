@@ -35,6 +35,11 @@ class ContentItemUpdate(BaseModel):
         return clean_html(v)
 
 
+class ContentPinUpdate(BaseModel):
+    """Pin (or unpin) an article at the top of its category."""
+    pinned: bool
+
+
 class ContentApprovalUpdate(BaseModel):
     """Admin approval for content publishing."""
     approval_status: Literal["pending", "approved", "rejected"]
@@ -160,6 +165,14 @@ class ContentItemResponse(BaseModel):
     image_attributions: Optional[dict] = None  # URL → { credit, photographer, license, source_url }
     missing_image_attributions: Optional[bool] = None  # set by list / detail endpoints
     is_liveblog: Optional[bool] = False
+    # Pinned articles stay first in their category (one per category).
+    is_pinned: Optional[bool] = False
+    pinned_at: Optional[str] = None
+
+    @field_validator("is_pinned", mode="before")
+    @classmethod
+    def _pinned_bool(cls, v):
+        return bool(v)
     liveblog_ended_at: Optional[str] = None
     liveblog_entry_count: Optional[int] = None
     publish_statuses: List[ContentPublishStatusWithImage] = []
