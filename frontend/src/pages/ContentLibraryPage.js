@@ -14,6 +14,7 @@ import {
   CalendarDays,
   Trash2,
   AlertTriangle,
+  Pin,
 } from 'lucide-react';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
@@ -401,9 +402,10 @@ const ContentLibraryPage = () => {
       result = result.filter((item) => (item.source || '').toLowerCase() === needle);
     }
     
-    // Category filter
+    // Category filter — the pinned article goes first, as it does on the site.
     if (categoryFilter) {
       result = result.filter(item => item.category_id === categoryFilter);
+      result = [...result].sort((a, b) => (b.is_pinned ? 1 : 0) - (a.is_pinned ? 1 : 0));
     }
     
     setFilteredContent(result);
@@ -442,6 +444,23 @@ const ContentLibraryPage = () => {
       toast.success(`Category "${cat.name}" removed`);
     } catch (err) {
       toast.error(err.response?.data?.detail || 'Could not delete category');
+    }
+  };
+
+  // Pin an article at the top of its category (one per category), or unpin it.
+  const togglePin = async (item) => {
+    const pinned = !item.is_pinned;
+    try {
+      await axios.put(`${API}/content/${item.id}/pin`, { pinned });
+      setAllContent((cur) => cur.map((x) => {
+        if (x.id === item.id) return { ...x, is_pinned: pinned };
+        if (pinned && x.is_pinned && x.category_id === item.category_id) return { ...x, is_pinned: false };
+        return x;
+      }));
+      const cat = categories.find((c) => c.id === item.category_id);
+      toast.success(pinned ? `Pinned at the top of ${cat?.name || 'its category'}` : 'Unpinned');
+    } catch (err) {
+      toast.error(err.response?.data?.detail || 'Could not change the pin');
     }
   };
 
@@ -852,6 +871,16 @@ const ContentLibraryPage = () => {
                         <h3 className="text-lg font-semibold text-zinc-900 group-hover:text-[#7380b6] transition-colors">
                           {item.title}
                         </h3>
+                        {item.is_pinned && (
+                          <span
+                            data-testid={`pinned-badge-${item.id}`}
+                            title="Pinned: always first in its category"
+                            className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full bg-[#7380b6]/15 text-[#5f6ca3] border border-[#7380b6]/30 font-bold"
+                          >
+                            <Pin className="w-3 h-3" strokeWidth={2.5} />
+                            PINNED
+                          </span>
+                        )}
                         {item.is_liveblog && (
                           <span
                             data-testid={`liveblog-live-${item.id}`}
@@ -1006,6 +1035,23 @@ const ContentLibraryPage = () => {
                   </div>
                   
                   <div className="flex items-center gap-3">
+                    {isEditor && item.category_id && (
+                      <button
+                        type="button"
+                        data-testid={`pin-toggle-${item.id}`}
+                        onClick={(e) => { e.stopPropagation(); togglePin(item); }}
+                        className={`inline-flex items-center justify-center w-8 h-8 rounded-full border transition-colors ${
+                          item.is_pinned
+                            ? 'bg-[#7380b6] border-[#7380b6] text-white hover:bg-[#5f6ca3]'
+                            : 'border-zinc-200 text-zinc-500 hover:text-zinc-900 hover:bg-zinc-50'
+                        }`}
+                        title={item.is_pinned ? 'Unpin from the top of this category' : 'Pin at the top of this category'}
+                        aria-label={item.is_pinned ? 'Unpin article' : 'Pin article'}
+                        aria-pressed={!!item.is_pinned}
+                      >
+                        <Pin className="w-4 h-4" />
+                      </button>
+                    )}
                     {isEditor && (item.status === 'published' || item.status === 'ready') && (
                       <button
                         type="button"

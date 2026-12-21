@@ -25,6 +25,7 @@ import {
   Check,
   Loader2,
   Calendar,
+  Pin,
 } from 'lucide-react';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
@@ -952,6 +953,36 @@ const ContentDetailPage = () => {
               </span>
               Liveblog
             </button>
+
+            {/* Pin at the top of the category — one pinned article per category */}
+            {content.category_id && (
+              <button
+                type="button"
+                data-testid="pin-toggle"
+                aria-pressed={!!content.is_pinned}
+                onClick={async () => {
+                  const pinned = !content.is_pinned;
+                  try {
+                    const res = await axios.put(`${API}/content/${contentId}/pin`, { pinned });
+                    setContent(res.data);
+                    toast.success(pinned ? `Pinned at the top of ${content.category?.name || 'its category'}` : 'Unpinned');
+                  } catch (err) {
+                    toast.error(err.response?.data?.detail || 'Could not change the pin');
+                  }
+                }}
+                className={`inline-flex items-center gap-2 rounded-full px-3 h-9 text-xs font-semibold transition-all ${
+                  content.is_pinned
+                    ? 'bg-[#7380b6] text-white shadow-sm shadow-[#7380b6]/30'
+                    : 'bg-white text-zinc-500 border border-zinc-300 hover:border-[#7380b6] hover:text-[#7380b6]'
+                }`}
+                title={content.is_pinned
+                  ? `Pinned at the top of ${content.category?.name || 'its category'} — click to unpin`
+                  : `Pin at the top of ${content.category?.name || 'its category'}`}
+              >
+                <Pin className="w-3.5 h-3.5" />
+                {content.is_pinned ? 'Pinned' : 'Pin'}
+              </button>
+            )}
 
             {/* End liveblog action */}
             {content.is_liveblog && (

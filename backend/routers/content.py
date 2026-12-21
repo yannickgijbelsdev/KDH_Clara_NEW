@@ -15,7 +15,8 @@ import httpx
 from database import db, UPLOADS_DIR
 from models.content import (
     ContentItemCreate, ContentItemUpdate, ContentItemResponse,
-    FeaturedImageResponse, CategoryResponse, ContentApprovalUpdate
+    FeaturedImageResponse, CategoryResponse, ContentApprovalUpdate,
+    ContentPinUpdate,
 )
 from services.auth import get_current_user, require_editor_or_admin, require_admin
 from services.helpers import get_content_with_publish_statuses
@@ -44,6 +45,11 @@ async def _can_approve_content(request: Request, current_user: dict) -> bool:
     return bool(perms.get("content_approval", {}).get("edit"))
 
 content_router = APIRouter(prefix="/content", tags=["Content Library"])
+
+# Fields that take an article's pin away (a pin belongs to one category).
+# None, not False: MongoDB sorts false above a missing field, so an article
+# that was once pinned would otherwise stay above never-pinned ones.
+UNPIN = {"is_pinned": None, "pinned_at": None}
 
 
 # ============== AUDIT LOG HELPERS ==============
@@ -198,7 +204,7 @@ async def delete_category(
         unassign_query["main_site_id"] = main_site_id
     else:
         unassign_query["team_id"] = current_user.get('team_id')
-    await db.content_items.update_many(unassign_query, {"$unset": {"category_id": ""}})
+    await db.content_items.update_many(unassign_query, {"$unset": {"category_id": ""}, "$set": UNPIN})
 
     await db.categories.delete_one({"id": category_id})
     return {"message": "Category deleted", "id": category_id}
@@ -462,6 +468,10 @@ async def update_content_item(
     
     update_dict["updated_at"] = datetime.now(timezone.utc).isoformat()
 
+    # A pin belongs to one category: moving the article drops it.
+    if "category_id" in update_dict and update_dict["category_id"] != content.get("category_id"):
+        update_dict.update(UNPIN)
+
     # When the editor re-enables the liveblog flag, reset the activity
     # timestamp so the 12h-archive heuristic doesn't immediately flip it
     # off again based on stale data from a previous session. Also clear
@@ -537,6 +547,62 @@ async def update_content_item(
             details={"changes": changes}
         )
     
+    return await get_content_with_publish_statuses(content_id, current_user.get('team_id'))
+
+
+# ============== PIN PER CATEGORY ==============
+
+
+@content_router.put("/{content_id}/pin", response_model=ContentItemResponse)
+async def pin_content_item(
+    content_id: str,
+    pin_data: ContentPinUpdate,
+    request: Request,
+    current_user: dict = Depends(require_editor_or_admin)
+):
+    """Pin an article at the top of its category, or unpin it.
+
+    One article per category is pinned: pinning this one unpins the one that
+    was pinned before. The public News API lists the pinned article first.
+    """
+    main_site_id = await get_main_site_id_from_header(request)
+    query = {"id": content_id, "deleted_at": {"$in": [None, ""]}}
+    if main_site_id:
+        query["main_site_id"] = main_site_id
+    elif current_user.get('team_id'):
+        query["team_id"] = current_user.get('team_id')
+    content = await db.content_items.find_one(query, {"_id": 0})
+    if not content:
+        raise HTTPException(status_code=404, detail="Content item not found")
+
+    now = datetime.now(timezone.utc).isoformat()
+    if pin_data.pinned:
+        if not content.get("category_id"):
+            raise HTTPException(status_code=400, detail="Choose a category first: an article is pinned at the top of its category.")
+        scope = {"category_id": content["category_id"], "is_pinned": True, "id": {"$ne": content_id}}
+        if content.get("main_site_id"):
+            scope["main_site_id"] = content["main_site_id"]
+        await db.content_items.update_many(scope, {"$set": UNPIN})
+        await db.content_items.update_one({"id": content_id}, {"$set": {"is_pinned": True, "pinned_at": now}})
+    else:
+        await db.content_items.update_one({"id": content_id}, {"$set": UNPIN})
+
+    if bool(content.get("is_pinned")) != pin_data.pinned:
+        await log_action(
+            action=f"{'Pinned' if pin_data.pinned else 'Unpinned'} Content: {content.get('title', 'Unknown')}",
+            category="content",
+            user_id=current_user['id'],
+            user_name=current_user.get('name'),
+            user_email=current_user.get('email'),
+            team_id=current_user.get('team_id'),
+            main_site_id=main_site_id,
+            ip_address=get_client_ip(request),
+            target_type="content_item",
+            target_id=content_id,
+            target_name=content.get('title'),
+            details={"pinned": pin_data.pinned, "category_id": content.get("category_id")},
+        )
+
     return await get_content_with_publish_statuses(content_id, current_user.get('team_id'))
 
 
@@ -1046,6 +1112,8 @@ async def rollback_content_item(
         raise HTTPException(status_code=400, detail="Nothing to rollback — values already match")
     
     now = datetime.now(timezone.utc).isoformat()
+    if "category_id" in rollback_update:
+        rollback_update.update(UNPIN)
     rollback_update["updated_at"] = now
     rollback_update["last_edited_by"] = current_user['id']
     rollback_update["last_edited_by_name"] = current_user.get('name') or current_user.get('email') or 'Unknown'
