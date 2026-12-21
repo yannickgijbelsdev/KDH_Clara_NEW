@@ -584,6 +584,7 @@ def _serialize_item(item: dict, category: Optional[dict], site_slug: str, *, inc
         "author_name": item.get("author_name") or item.get("created_by_name"),
         "tags": item.get("tags") or [],
         "published_at": item.get("published_at") or item.get("created_at"),
+        "is_pinned": bool(item.get("is_pinned")),
         "url": f"/nieuws/{item.get('slug') or item['id']}",
         "missing_image_attributions": _has_missing_image_attribution(item),
         "body_images": _collect_body_images(item),
@@ -774,7 +775,8 @@ async def list_news_by_category(
     limit: int = Query(20, ge=1, le=100),
     offset: int = Query(0, ge=0),
 ):
-    """List public news items for one main site + category, newest first."""
+    """List public news items for one main site + category: the pinned
+    article first, then newest first."""
     site = await _resolve_site(site_slug)
     category = await _resolve_category(site["id"], category_slug)
     cursor = (
@@ -786,7 +788,8 @@ async def list_news_by_category(
             },
             {"_id": 0},
         )
-        .sort([("published_at", -1), ("created_at", -1)])
+        # The pinned article of this category comes first, then newest first.
+        .sort([("is_pinned", -1), ("published_at", -1), ("created_at", -1)])
         .skip(offset)
         .limit(limit)
     )
