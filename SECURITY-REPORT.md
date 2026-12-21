@@ -2,13 +2,14 @@
 **Type run:** volledig (nachtelijke run)
 **Repository:** `yannickgijbelsdev/KDH_Clara_NEW` (publiek) – gescand op commit `528268d920cad4cc496c409b410fceffd248e3c3`
 **Branch met fixes:** `security/pentest-2026-12-19-0338`
+**Bijgewerkt:** 21-12-2026 03:38 (volledige run) – `main` ongewijzigd sinds 19-12; één nieuwe bevinding (#17), opgelost. Deze run gebruikte geen gitleaks of semgrep: de download werd door de beveiliging van de sessie geblokkeerd. In de plaats kwam een eigen patroonzoektocht over de volledige git-historie. Die leverde geen nieuwe geheimen op ten opzichte van de vorige run.
 
 ## Samenvatting
 | Ernst | Aantal | Opgelost in deze branch |
 |---|---|---|
 | Kritiek | 2 | 1 |
 | Hoog | 2 | 2 |
-| Middel | 5 | 3 |
+| Middel | 6 | 4 |
 | Laag | 5 | 2 (deels) |
 | Info | 2 | – |
 
@@ -102,7 +103,15 @@ Het grootste probleem zit in de multi-tenant scheiding. **Alle klanten delen é�
 - `pip-audit -r backend/requirements.txt`: geen gekende kwetsbaarheden.
 - Semgrep (lokale regels): niets nieuws van belang. ffmpeg draait via `create_subprocess_exec` met presigned S3-URL's, `dangerouslySetInnerHTML` escapet eerst, en `postMessage` in de Canva-pagina ververst alleen data.
 
+### 17. [Middel] Geüpload SVG-bestand kan script uitvoeren op het domein van Clara – OPGELOST (run 21-12-2026)
+- **Bestand:** `backend/middleware/security_headers.py` (CSP voor alle antwoorden), `backend/server.py` functie `get_editor_file_raw` (`/api/uploads/editor-files/raw/…`) en de andere `/api/uploads/…`-routes die lokaal opgeslagen bestanden serveren, `backend/services/global_protect.py` (`SUSPICIOUS_PATTERNS`) en `backend/services/security/malware_engines.py` (`SVG_Active_Content`)
+- **Wat is het risico?** Elke gebruiker met uploadrecht mag SVG's opladen. De uploadscan zoekt daarin naar een vaste lijst van gevaarlijke woorden (`<script`, `onload`, `onclick`, …). Andere eventhandlers staan niet op die lijst en komen erdoor. De `raw`-route serveert het bestand vanaf het domein van Clara zelf, met een CSP die inline scripts toelaat. Wie zo'n bestand als pagina opent, voert het script uit binnen Clara, met de eigen sessie.
+- **Hoe zou een aanvaller dit gebruiken (concept):** een gewone gebruiker laadt een aangepaste SVG op en stuurt de link naar een beheerder. Opent de beheerder die link, dan kan het script namens hem API-calls doen.
+- **Fix:** elk SVG-antwoord krijgt nu een eigen CSP met `sandbox` en zonder scripts. Hetzelfde geldt voor HTML en XML uit de uploadmappen. Afbeeldingen via `<img>` blijven gewoon werken. Bestanden die via een S3-link geopend worden, staan op een ander domein en vielen al buiten dit risico.
+- **Getest:** in een lokale Chromium met een proefbestand: met de oude header draait het script, met de nieuwe niet, en de afbeelding wordt nog getoond. Regressietests: `backend/tests/security/test_uploaded_svg.py`.
+
 ## Build- en testresultaten (na de fix)
+- **Run 21-12-2026:** `backend/tests/security`: **217 geslaagd** (215 + 2 nieuwe). `pip-audit`: geen gekende kwetsbaarheden. `yarn audit`: ongewijzigd (35 meldingen, allemaal via `react-scripts`).
 - `backend/tests/security`: **215 geslaagd** (baseline op `main`: 208). De 7 nieuwe tests in `test_shared_team_scope.py` falen op `main` en slagen op deze branch.
 - `python -m py_compile` op alle gewijzigde bestanden: OK. `ruff check` op de gewijzigde bestanden: geen nieuwe meldingen ten opzichte van `main` (zelfde aantal of minder).
 - `php -l wordpress-plugin/clara-radio-schedule.php`: geen syntaxfouten. Workflow-YAML: geldig.
