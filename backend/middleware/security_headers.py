@@ -57,6 +57,19 @@ _PERMISSIONS_POLICY = ", ".join([
 ])
 
 
+# Uploaded SVG (and any HTML/XML that ends up in the upload folders) can carry
+# scripts. As <img> that is harmless, but opened as a page it would run on our
+# own origin. The sandbox stops that; showing the picture keeps working.
+_UPLOADED_DOCUMENT_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox"
+_UPLOAD_PATHS = ("/uploads/", "/api/uploads/", "/api/files/")
+_ACTIVE_TYPES = ("text/html", "application/xhtml+xml", "text/xml", "application/xml")
+
+
+def _is_uploaded_document(path: str, content_type: str) -> bool:
+    kind = content_type.split(";")[0].strip().lower()
+    return kind == "image/svg+xml" or (kind in _ACTIVE_TYPES and path.startswith(_UPLOAD_PATHS))
+
+
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request, call_next):
         try:
@@ -107,6 +120,9 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         elif not is_file:
             response.headers.setdefault("Cross-Origin-Resource-Policy", "same-site")
             response.headers.setdefault("Content-Security-Policy", _CSP_POLICY)
+
+        if _is_uploaded_document(path, response.headers.get("content-type", "")):
+            response.headers["Content-Security-Policy"] = _UPLOADED_DOCUMENT_CSP
 
         # Remove server identification
         if "server" in response.headers:
