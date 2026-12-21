@@ -553,6 +553,14 @@ async def update_content_item(
 # ============== PIN PER CATEGORY ==============
 
 
+async def _manages_article_site(content: dict, current_user: dict) -> bool:
+    from services.site_scope import can_open_site, is_network_admin
+    site_id = content.get("main_site_id")
+    if not site_id:  # legacy article without a site
+        return is_network_admin(current_user)
+    return await can_open_site(current_user, site_id, need_admin=True)
+
+
 @content_router.put("/{content_id}/pin", response_model=ContentItemResponse)
 async def pin_content_item(
     content_id: str,
@@ -572,6 +580,11 @@ async def pin_content_item(
     elif current_user.get('team_id'):
         query["team_id"] = current_user.get('team_id')
     content = await db.content_items.find_one(query, {"_id": 0})
+    # Without a site header the role check looked at the account-wide role and
+    # the team is shared by every customer: then only who manages the
+    # article's own site may pin it.
+    if content and not main_site_id and not await _manages_article_site(content, current_user):
+        content = None
     if not content:
         raise HTTPException(status_code=404, detail="Content item not found")
 
