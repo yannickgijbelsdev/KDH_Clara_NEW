@@ -4,12 +4,14 @@
 **Branch met fixes:** `security/pentest-2026-12-19-0338`
 **Bijgewerkt:** 21-12-2026 03:38 (volledige run) – `main` ongewijzigd sinds 19-12; één nieuwe bevinding (#17), opgelost. Deze run gebruikte geen gitleaks of semgrep: de download werd door de beveiliging van de sessie geblokkeerd. In de plaats kwam een eigen patroonzoektocht over de volledige git-historie. Die leverde geen nieuwe geheimen op ten opzichte van de vorige run.
 
+**Bijgewerkt:** 21-12-2026 15:38 (incrementele run) – nieuwe commit `9881e157711b7741f547a415ae227a892c7f08c8` op `main` (artikel vastpinnen) nagekeken en in deze branch gemerged. Eén nieuwe bevinding (#18), opgelost.
+
 ## Samenvatting
 | Ernst | Aantal | Opgelost in deze branch |
 |---|---|---|
 | Kritiek | 2 | 1 |
 | Hoog | 2 | 2 |
-| Middel | 6 | 4 |
+| Middel | 7 | 5 |
 | Laag | 5 | 2 (deels) |
 | Info | 2 | – |
 
@@ -110,7 +112,15 @@ Het grootste probleem zit in de multi-tenant scheiding. **Alle klanten delen é�
 - **Fix:** elk SVG-antwoord krijgt nu een eigen CSP met `sandbox` en zonder scripts. Hetzelfde geldt voor HTML en XML uit de uploadmappen. Afbeeldingen via `<img>` blijven gewoon werken. Bestanden die via een S3-link geopend worden, staan op een ander domein en vielen al buiten dit risico.
 - **Getest:** in een lokale Chromium met een proefbestand: met de oude header draait het script, met de nieuwe niet, en de afbeelding wordt nog getoond. Regressietests: `backend/tests/security/test_uploaded_svg.py`.
 
+### 18. [Middel] Nieuw pin-endpoint: artikels van andere klanten vastpinnen en lezen zonder site-header – OPGELOST (run 21-12-2026, 15:38)
+- **Bestand:** `backend/routers/content.py`, functie `pin_content_item` (`PUT /api/content/{id}/pin`), nieuw in commit `9881e15`
+- **Wat is het risico?** Dit is een nieuwe plek met hetzelfde patroon als bevinding 2. Zonder `X-Main-Site-ID` zocht de route op het gedeelde `team_id`, en voor een account zonder team helemaal zonder filter. Wie account-breed minstens redacteur is, kon zo het artikel van een andere klant bovenaan diens nieuwscategorie zetten of losmaken. Het antwoord bevat ook het volledige artikel. Lokaal bevestigd met de in-memory testopzet.
+- **Hoe zou een aanvaller dit gebruiken (concept):** een redacteur van klant B neemt het id van een artikel van klant A uit de publieke nieuws-API en stuurt de pin-aanvraag zonder site-header. Een oud artikel staat dan bovenaan op de site van klant A.
+- **Fix:** zonder site-header mag alleen wie de site van het artikel zelf beheert (site-admin of netwerkbeheerder van die omgeving) nog pinnen. Alle anderen krijgen een 404. De app stuurt de header mee zodra een site gekozen is, dus voor gewone gebruikers verandert er niets. Regressietest: `test_without_site_header_no_pin_on_another_customers_article` in `backend/tests/security/test_pin_article.py`.
+- **Let op:** de gewone lees- en wijzigroutes (`GET` en `PUT /api/content/{id}`) hebben hetzelfde gat nog. Dat is bevinding 2, die open blijft.
+
 ## Build- en testresultaten (na de fix)
+- **Run 21-12-2026, 15:38:** `backend/tests/security`: **224 geslaagd**. De nieuwe test faalt zonder de fix en slaagt ermee. `ruff check`: evenveel meldingen als op `main`. `pip-audit`: geen gekende kwetsbaarheden. `yarn audit`: ongewijzigd (35 meldingen). Frontend-build: geslaagd, met bestaande lintwaarschuwingen (met `CI=true` stopt de build op die waarschuwingen; de frontend is in deze branch zelf niet aangepast). Geheimen: patroonzoektocht over de commits sinds 19-12 op alle branches, niets gevonden. Gitleaks en semgrep zijn in deze run niet gebruikt.
 - **Run 21-12-2026:** `backend/tests/security`: **217 geslaagd** (215 + 2 nieuwe). `pip-audit`: geen gekende kwetsbaarheden. `yarn audit`: ongewijzigd (35 meldingen, allemaal via `react-scripts`).
 - `backend/tests/security`: **215 geslaagd** (baseline op `main`: 208). De 7 nieuwe tests in `test_shared_team_scope.py` falen op `main` en slagen op deze branch.
 - `python -m py_compile` op alle gewijzigde bestanden: OK. `ruff check` op de gewijzigde bestanden: geen nieuwe meldingen ten opzichte van `main` (zelfde aantal of minder).
