@@ -6,6 +6,8 @@
 
 **Bijgewerkt:** 21-12-2026 15:38 (incrementele run) – nieuwe commit `9881e157711b7741f547a415ae227a892c7f08c8` op `main` (artikel vastpinnen) nagekeken en in deze branch gemerged. Eén nieuwe bevinding (#18), opgelost.
 
+**Bijgewerkt:** 22-12-2026 03:38 (volledige run) – `main` ongewijzigd sinds de vorige run (commit `9881e157711b7741f547a415ae227a892c7f08c8`). Opnieuw gescand met gitleaks (werkboom en volledige git-historie), semgrep (lokale regelset), pip-audit en yarn audit (27 meldingen, allemaal via `react-scripts`, minder dan vorige run). Geen nieuwe geheimen en geen nieuwe codeproblemen. Eén nieuw dependency-advies (#19, Info, geen actie nodig). Geen nieuwe code-fixes.
+
 ## Samenvatting
 | Ernst | Aantal | Opgelost in deze branch |
 |---|---|---|
@@ -13,7 +15,7 @@
 | Hoog | 2 | 2 |
 | Middel | 7 | 5 |
 | Laag | 5 | 2 (deels) |
-| Info | 2 | – |
+| Info | 3 | – |
 
 De basis is sterk: Argon2id-wachtwoorden, access tokens die aan een server-sessie gebonden zijn, verplichte 2FA, replay-bescherming op TOTP, rate limits en lockout op login, een SSRF-helper, `safe_path` tegen path traversal, een eigen securitytestsuite en `pip-audit` zonder meldingen.
 
@@ -118,6 +120,11 @@ Het grootste probleem zit in de multi-tenant scheiding. **Alle klanten delen é�
 - **Hoe zou een aanvaller dit gebruiken (concept):** een redacteur van klant B neemt het id van een artikel van klant A uit de publieke nieuws-API en stuurt de pin-aanvraag zonder site-header. Een oud artikel staat dan bovenaan op de site van klant A.
 - **Fix:** zonder site-header mag alleen wie de site van het artikel zelf beheert (site-admin of netwerkbeheerder van die omgeving) nog pinnen. Alle anderen krijgen een 404. De app stuurt de header mee zodra een site gekozen is, dus voor gewone gebruikers verandert er niets. Regressietest: `test_without_site_header_no_pin_on_another_customers_article` in `backend/tests/security/test_pin_article.py`.
 - **Let op:** de gewone lees- en wijzigroutes (`GET` en `PUT /api/content/{id}`) hebben hetzelfde gat nog. Dat is bevinding 2, die open blijft.
+
+### 19. [Info] Nieuw Pillow-advies zonder fix (CVE-2026-137940 / GHSA-rr9w-vmjp-9cg9) – GEEN ACTIE NU (run 22-12-2026)
+- **Bestand:** `backend/requirements.txt` regel 89 (`pillow==13.0.0`).
+- **Wat is het risico?** Sinds de vorige run meldt pip-audit een nieuw advies voor Pillow 13.0.0. In `ImageMath` kan een deling of modulo van de kleinste 32-bit-waarde door -1 het proces laten crashen. Een aanvaller zou een speciaal gemaakte TIFF moeten aanleveren aan code die `ImageMath` met zo'n deling uitvoert. Deze backend gebruikt `ImageMath` nergens (gecontroleerd met grep in de hele repo), dus de kwetsbare code wordt niet bereikt.
+- **Fix:** er is nog geen Pillow-versie met een fix. Bij de eerstvolgende Pillow-release (13.0.1 of later) de pin ophogen. Tot dan niets te doen.
 
 ## Build- en testresultaten (na de fix)
 - **Run 21-12-2026, 15:38:** `backend/tests/security`: **224 geslaagd**. De nieuwe test faalt zonder de fix en slaagt ermee. `ruff check`: evenveel meldingen als op `main`. `pip-audit`: geen gekende kwetsbaarheden. `yarn audit`: ongewijzigd (35 meldingen). Frontend-build: geslaagd, met bestaande lintwaarschuwingen (met `CI=true` stopt de build op die waarschuwingen; de frontend is in deze branch zelf niet aangepast). Geheimen: patroonzoektocht over de commits sinds 19-12 op alle branches, niets gevonden. Gitleaks en semgrep zijn in deze run niet gebruikt.
