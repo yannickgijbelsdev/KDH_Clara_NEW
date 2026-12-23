@@ -251,12 +251,12 @@ function SupportQueueBarInner() {
     <>
       {signedIn && (
         <div
-          className={`fixed z-[96] top-3 [.clara-dev-on_&]:top-[68px] left-1/2 -translate-x-1/2 ${collapsed ? 'w-auto' : 'w-[calc(100vw-32px)] max-w-3xl'}`}
+          className={`fixed z-[96] top-3 [.clara-dev-on_&]:top-[68px] left-1/2 -translate-x-1/2 ${collapsed ? 'w-auto' : 'w-auto xl:w-[calc(100vw-32px)] max-w-3xl'}`}
           data-testid="support-queue-bar"
         >
           <div className="rounded-full bg-white clara-soft shadow-[0_18px_50px_rgba(16,24,40,0.16)] pl-2 pr-2 py-2 flex items-center gap-3">
-            <button type="button" onClick={() => (collapsed ? setCollapse(false) : openSupportQueue())} className="shrink-0 h-8 px-3 rounded-full text-[11px] font-semibold inline-flex items-center gap-1.5 bg-[#004cb4]/10 text-[#004cb4] hover:bg-[#004cb4]/15">
-              <KoodhMark className="w-3.5 h-3.5" />Koodh Support Queue
+            <button type="button" onClick={() => (collapsed ? setCollapse(false) : openSupportQueue())} title="Koodh Support Queue" className="shrink-0 h-8 px-3 rounded-full text-[11px] font-semibold inline-flex items-center gap-1.5 bg-[#004cb4]/10 text-[#004cb4] hover:bg-[#004cb4]/15">
+              <KoodhMark className="w-3.5 h-3.5" /><span className="hidden xl:inline">Koodh Support Queue</span>
             </button>
             <span className="shrink-0 font-mono text-[13px] font-semibold text-zinc-800 tabular-nums" title="Time signed in to the queue" data-testid="support-queue-bar-timer">{since}</span>
             <button
@@ -286,7 +286,7 @@ function SupportQueueBarInner() {
                     </button>
                   </>
                 )}
-                <div className="min-w-0 flex-1 flex items-center justify-end">
+                <div className="min-w-0 flex-1 hidden xl:flex items-center justify-end">
                   {onlineColleagues.length > 0 ? (
                     <div className="flex items-center -space-x-1.5" data-testid="support-queue-bar-colleagues">
                       {onlineColleagues.slice(0, 5).map((p) => (
