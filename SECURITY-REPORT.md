@@ -8,6 +8,8 @@
 
 **Bijgewerkt:** 22-12-2026 03:38 (volledige run) – `main` ongewijzigd sinds de vorige run (commit `9881e157711b7741f547a415ae227a892c7f08c8`). Opnieuw gescand met gitleaks (werkboom en volledige git-historie), semgrep (lokale regelset), pip-audit en yarn audit (27 meldingen, allemaal via `react-scripts`, minder dan vorige run). Geen nieuwe geheimen en geen nieuwe codeproblemen. Eén nieuw dependency-advies (#19, Info, geen actie nodig). Geen nieuwe code-fixes.
 
+**Bijgewerkt:** 23-12-2026 03:38 (volledige run) – `main` (nu commit `b808a55`) is in deze branch gemerged (gewone merge). Nieuw op `main`: één commit die de Koodh Support-balk compacter maakt op schermen smaller dan 1280px (`KoodhQueueBar.js`, `SupportQueueBar.js`). Nagekeken: enkel CSS-klassen en een `title`-attribuut, geen nieuwe data, routes of HTML-invoer. Opnieuw gescand met gitleaks, pip-audit en `yarn audit`. Nieuw: bevinding 20 (Info, build-tooling). Geen nieuwe code-fixes. De samenvattingstabel hieronder telt de bevindingen van vóór deze update.
+
 ## Samenvatting
 | Ernst | Aantal | Opgelost in deze branch |
 |---|---|---|
@@ -126,7 +128,14 @@ Het grootste probleem zit in de multi-tenant scheiding. **Alle klanten delen é�
 - **Wat is het risico?** Sinds de vorige run meldt pip-audit een nieuw advies voor Pillow 13.0.0. In `ImageMath` kan een deling of modulo van de kleinste 32-bit-waarde door -1 het proces laten crashen. Een aanvaller zou een speciaal gemaakte TIFF moeten aanleveren aan code die `ImageMath` met zo'n deling uitvoert. Deze backend gebruikt `ImageMath` nergens (gecontroleerd met grep in de hele repo), dus de kwetsbare code wordt niet bereikt.
 - **Fix:** er is nog geen Pillow-versie met een fix. Bij de eerstvolgende Pillow-release (13.0.1 of later) de pin ophogen. Tot dan niets te doen.
 
+### 20. [Info] Nieuwe domutils-adviezen in de build-tooling (react-scripts) – AANBEVELING (run 23-12-2026)
+- **Bestand:** `frontend/package.json` (`react-scripts 5.0.1`), `frontend/yarn.lock`; vastgesteld met `yarn audit --groups dependencies`.
+- **Wat is het risico?** Op 22-12-2026, na de vorige run, verschenen vijf nieuwe adviezen voor `domutils` tot en met 4.0.2: GHSA-42h4-gpjh-8xhf en GHSA-67qx-9g9r-35qr (hoog) en GHSA-pvqx-4ghw-x6gp, GHSA-5pwf-qwq7-cwxj en GHSA-f3vc-4w2g-4762 (middel). Het gaat telkens om veel CPU-gebruik of een stack overflow bij het verwerken van extreem diep geneste of brede HTML/XML. `domutils` komt hier alleen binnen via de build-keten van `react-scripts` (`svgo` → `css-select` en `html-webpack-plugin` → `pretty-error` → `renderkid` → `css-select`). Die code draait alleen tijdens `yarn build`/`yarn start` op de eigen SVG-, CSS- en HTML-bestanden van het project en zit niet in de bundle die bezoekers krijgen.
+- **Hoe zou een aanvaller dit gebruiken (concept):** alleen door een kwaadaardig, extreem genest SVG- of HTML-bestand in het project of in een dependency te krijgen, zodat de build vastloopt of crasht. Geen risico voor bezoekers of voor de draaiende app.
+- **Fix (aanbeveling):** de fix zit pas in `domutils` 4.1.0, een major-sprong ten opzichte van de 1.x/2.x die `css-select` hier verwacht. Een geforceerde `resolutions`-regel kan de build breken, dus niet toegepast. Neem dit mee in de geplande overstap van CRA/`react-scripts` naar Vite (zie bevinding 14).
+
 ## Build- en testresultaten (na de fix)
+- **Run 23-12-2026 (na de merge van `main`):** de merge was conflictvrij en raakt alleen twee frontend-bestanden die deze branch niet wijzigt. `yarn install --frozen-lockfile` en `craco build` (frontend) geslaagd. Backend ongewijzigd ten opzichte van de vorige run, dus de securitytestsuite is niet opnieuw gedraaid.
 - **Run 21-12-2026, 15:38:** `backend/tests/security`: **224 geslaagd**. De nieuwe test faalt zonder de fix en slaagt ermee. `ruff check`: evenveel meldingen als op `main`. `pip-audit`: geen gekende kwetsbaarheden. `yarn audit`: ongewijzigd (35 meldingen). Frontend-build: geslaagd, met bestaande lintwaarschuwingen (met `CI=true` stopt de build op die waarschuwingen; de frontend is in deze branch zelf niet aangepast). Geheimen: patroonzoektocht over de commits sinds 19-12 op alle branches, niets gevonden. Gitleaks en semgrep zijn in deze run niet gebruikt.
 - **Run 21-12-2026:** `backend/tests/security`: **217 geslaagd** (215 + 2 nieuwe). `pip-audit`: geen gekende kwetsbaarheden. `yarn audit`: ongewijzigd (35 meldingen, allemaal via `react-scripts`).
 - `backend/tests/security`: **215 geslaagd** (baseline op `main`: 208). De 7 nieuwe tests in `test_shared_team_scope.py` falen op `main` en slagen op deze branch.
@@ -141,6 +150,7 @@ Het grootste probleem zit in de multi-tenant scheiding. **Alle klanten delen é�
 - Bevinding 9: beveiligde formulierpagina's server-side afschermen en `verify-password` rate-limiten.
 - Bevindingen 10–14: acties pinnen op SHA, headers in nginx en de worker, de stream-proxy beperken, migreren weg van `react-scripts`.
 - Geen secrets om te roteren in deze repo (gitleaks-treffer is een testwaarde). Een history rewrite is niet nodig.
+- Aanbeveling: nieuwe `domutils`-adviezen (bevinding 20) meenemen in de overstap naar Vite.
 
 ---
 ⚠️ Niet mergen of deployen zonder akkoord van Yannick.
