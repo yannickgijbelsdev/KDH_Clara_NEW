@@ -50,6 +50,7 @@ import { confirmAction, promptText } from '../lib/dialogs';
 import { PageHeader, HeaderButton, PageTabs } from '../components/shell/PageHeader';
 import { sanitizeEmbed } from '../lib/sanitize';
 import VideoLinkDialog from '../components/VideoLinkDialog';
+import LiveCardVideo from '../components/LiveCardVideo';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -69,6 +70,8 @@ const PLATFORM_BADGES = {
   live: { label: 'Clara Frames', class: 'bg-rose-100 text-rose-700 border-rose-200' },
   upload: { label: 'Uploaded', class: 'bg-emerald-100 text-emerald-700 border-emerald-200' },
 };
+
+const REFRESH_MS = 20000; // how soon a card notices that a broadcast started or ended
 
 const empty = { name: '', description: '', type: 'show', embed_code: '', uploaded_url: '', uploaded_key: '', poster_url: '', live_input: false, tags: [] };
 
@@ -115,6 +118,18 @@ export default function VideoEndpointsPage() {
   };
 
   useEffect(() => { fetchAll(); /* eslint-disable-next-line */ }, [mainSite?.id]);
+
+  useEffect(() => {
+    let gone = false;
+    const timer = setInterval(async () => {
+      if (document.hidden) return;
+      try {
+        const { data } = await axios.get(`${API}/videos`, { headers });
+        if (!gone && Array.isArray(data)) setItems(data);
+      } catch { /* the next round tries again */ }
+    }, REFRESH_MS);
+    return () => { gone = true; clearInterval(timer); };
+  }, [headers]);
 
   const openCreate = () => {
     setEditing(null);
@@ -332,6 +347,8 @@ export default function VideoEndpointsPage() {
                       <ImageIcon className="w-10 h-10" />
                     </div>
                   )}
+                  {/* The preview plays the same video, so one of the two is enough. */}
+                  {item.is_live && !previewItem && <LiveCardVideo id={item.id} name={item.name} />}
                   <button
                     onClick={() => setPreviewItem(item)}
                     data-testid={`video-preview-${item.id}`}

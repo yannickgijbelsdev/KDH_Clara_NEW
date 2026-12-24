@@ -132,33 +132,62 @@ video{position:absolute;inset:0;width:100%%;height:100%%;object-fit:contain}
 #wait{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px;
 background:#09090b center/cover no-repeat}
 #wait span{background:rgba(9,9,11,.72);padding:10px 18px;border-radius:999px}
-#sound{position:absolute;left:16px;top:16px;border:0;border-radius:999px;padding:10px 18px;font:inherit;background:#fff;color:#09090b;cursor:pointer}
+button{border:0;border-radius:999px;font:inherit;background:#fff;color:#09090b;cursor:pointer;display:flex;align-items:center;gap:8px}
+button svg{width:20px;height:20px;fill:currentColor;flex:none}
+#buttons{position:absolute;left:16px;top:16px;display:flex;gap:8px}
+#sound{padding:10px 18px 10px 14px}
+#cast{padding:10px}
+#casting{position:absolute;inset:0;display:flex;flex-direction:column;gap:14px;align-items:center;justify-content:center;text-align:center;padding:24px;background:#09090b}
+#casting button{padding:10px 18px}
+.card #wait{font-size:12px;padding:12px}
 [hidden]{display:none!important}
 </style></head><body>
-<video id="video" playsinline controls hidden></video>
+<video id="video" playsinline controls muted hidden x-webkit-airplay="allow"></video>
 <div id="wait"><span>The broadcast has not started yet</span></div>
-<button id="sound" type="button" hidden>Turn on sound</button>
+<div id="casting" hidden><span></span><button id="uncast" type="button"></button></div>
+<div id="buttons"><button id="sound" type="button" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16.5 12A4.5 4.5 0 0 0 14 7.97v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51A8.8 8.8 0 0 0 21 12a9 9 0 0 0-7-8.77v2.06A7 7 0 0 1 19 12zM4.27 3 3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06a8.99 8.99 0 0 0 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4 9.91 6.09 12 8.18V4z"/></svg><span></span></button>
+<button id="cast" type="button" hidden></button></div>
 <script nonce="%(nonce)s" src="%(watch)shls.js"></script>
-<script nonce="%(nonce)s">
+<script type="module" nonce="%(nonce)s">
 const source = %(source)s, poster = %(poster)s;
 const video = document.getElementById("video"), wait = document.getElementById("wait"), sound = document.getElementById("sound");
-let hls = null, playing = false, seen = false;
+const tv = document.getElementById("cast"), casting = document.getElementById("casting"), uncast = document.getElementById("uncast");
+const text = (navigator.language || "").toLowerCase().startsWith("nl") ? {
+  before: "De uitzending is nog niet begonnen", after: "De uitzending is afgelopen", sound: "Geluid aan",
+  cast: "Afspelen op je tv (Chromecast)", airplay: "Afspelen via AirPlay", on: "Speelt af op ", tv: "je tv", stop: "Stop op tv",
+} : {
+  before: "The broadcast has not started yet", after: "The broadcast has ended", sound: "Turn on sound",
+  cast: "Play on your TV (Chromecast)", airplay: "Play with AirPlay", on: "Playing on ", tv: "your TV", stop: "Stop on TV",
+};
+wait.firstElementChild.textContent = text.before;
+sound.lastElementChild.textContent = text.sound; uncast.textContent = text.stop;
+let hls = null, playing = false, seen = false, away = false, canCast = false;
+// Safari plays HLS by itself, and only then it can send the video to AirPlay.
+const airplay = "WebKitPlaybackTargetAvailabilityEvent" in window;
+// On the cards in Clara (?card): only the picture, and no video while nobody looks at the page.
+const card = new URLSearchParams(location.search).has("card");
+if (card) { document.body.className = "card"; video.controls = false; }
 if (poster) wait.style.backgroundImage = "url(" + JSON.stringify(poster) + ")";
 function show(on) {
   playing = on; video.hidden = !on; wait.hidden = on;
-  if (!on) { sound.hidden = true; wait.firstElementChild.textContent = seen ? "The broadcast has ended" : "The broadcast has not started yet"; }
+  if (!on) wait.firstElementChild.textContent = seen ? text.after : text.before;
+  buttons();
+}
+function buttons() {
+  sound.hidden = card || !playing || !video.muted;
+  tv.hidden = card || !playing || !canCast;
 }
 function stop() {
   if (hls) { hls.destroy(); hls = null; }
   video.removeAttribute("src"); video.load(); show(false);
 }
 function play() {
-  // A browser may refuse sound until the visitor clicks.
-  video.play().catch(() => { video.muted = true; sound.hidden = false; return video.play(); }).catch(() => {});
+  // Starts without sound. After a pause in the broadcast the sound may still be on, which a browser can refuse.
+  video.play().catch(() => { video.muted = true; return video.play(); }).catch(() => {});
 }
 function start() {
   seen = true; show(true);
-  if (window.Hls && Hls.isSupported()) {
+  if (!airplay && window.Hls && Hls.isSupported()) {
     let mended = 0;
     hls = new Hls({ liveSyncDurationCount: 3, liveMaxLatencyDurationCount: 7, backBufferLength: 30 });
     hls.on(Hls.Events.MANIFEST_PARSED, play);
@@ -172,16 +201,71 @@ function start() {
 }
 video.addEventListener("ended", stop);
 video.addEventListener("error", () => { if (!hls && playing) stop(); });
-video.addEventListener("volumechange", () => { if (!video.muted) sound.hidden = true; });
-sound.addEventListener("click", () => { video.muted = false; sound.hidden = true; });
+video.addEventListener("volumechange", buttons);
+sound.addEventListener("click", () => { video.muted = false; if (!video.volume) video.volume = 1; });
+async function check() {
+  if (playing || away || (card && document.hidden)) return;
+  try {
+    const answer = await fetch(source, { cache: "no-store" });
+    if (answer.ok && !(await answer.text()).includes("#EXT-X-ENDLIST") && !playing && !away && !(card && document.hidden)) start();
+  } catch { /* try again */ }
+}
 async function look() {
-  if (!playing) {
-    try {
-      const answer = await fetch(source, { cache: "no-store" });
-      if (answer.ok && !(await answer.text()).includes("#EXT-X-ENDLIST")) start();
-    } catch { /* try again */ }
-  }
+  await check();
   setTimeout(look, 5000);
+}
+if (card) document.addEventListener("visibilitychange", () => { if (document.hidden) stop(); else check(); });
+
+function castButton(label, path) {
+  canCast = true; tv.title = label; tv.setAttribute("aria-label", label);
+  tv.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + path + '"/></svg>';
+  buttons();
+}
+if (!card && airplay) {
+  // Safari says when there is an AirPlay device nearby.
+  video.addEventListener("webkitplaybacktargetavailabilitychanged", (e) => {
+    if (e.availability === "available") castButton(text.airplay, "M6 22h12l-6-6-6 6zM21 3H3a2 2 0 0 0-2 2v12c0 1.1.9 2 2 2h4v-2H3V5h18v12h-4v2h4a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2z");
+    else { canCast = false; buttons(); }
+  });
+  tv.addEventListener("click", () => video.webkitShowPlaybackTargetPicker());
+} else if (!card && window.chrome && window.PresentationRequest) {
+  // Chromecast, in Chrome and Edge. Google's script only loads after a click, so watching alone sends nothing to Google.
+  let ready = null;
+  const load = () => ready = ready || new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    const failed = () => { ready = null; script.remove(); reject(new Error("Cast is not available")); };
+    window.__onGCastApiAvailable = (ok) => {
+      if (!ok || !(window.cast && window.cast.framework)) return failed();
+      const context = window.cast.framework.CastContext.getInstance();
+      context.setOptions({ receiverApplicationId: chrome.cast.media.DEFAULT_MEDIA_RECEIVER_APP_ID,
+        autoJoinPolicy: chrome.cast.AutoJoinPolicy.ORIGIN_SCOPED });
+      context.addEventListener(window.cast.framework.CastContextEventType.SESSION_STATE_CHANGED, (e) => {
+        const S = window.cast.framework.SessionState;
+        if (e.sessionState === S.SESSION_STARTED || e.sessionState === S.SESSION_RESUMED) toTv(context.getCurrentSession());
+        else if (e.sessionState === S.SESSION_ENDED) back();
+      });
+      resolve(context);
+    };
+    script.onerror = failed;
+    script.src = "https://www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFramework=1";
+    document.head.append(script);
+  });
+  const back = () => { away = false; casting.hidden = true; check(); };
+  const toTv = async (session) => {
+    away = true; stop(); wait.hidden = true; casting.hidden = false;
+    casting.firstElementChild.textContent = text.on + (session.getCastDevice().friendlyName || text.tv);
+    const media = new chrome.cast.media.MediaInfo(new URL(source, location.href).href, "application/vnd.apple.mpegurl");
+    media.streamType = chrome.cast.media.StreamType.LIVE;
+    media.metadata = new chrome.cast.media.GenericMediaMetadata();
+    media.metadata.title = document.title;
+    if (poster) media.metadata.images = [new chrome.cast.Image(poster)];
+    try { await session.loadMedia(new chrome.cast.media.LoadRequest(media)); }
+    catch { session.endSession(true); }
+  };
+  castButton(text.cast, "M21 3H3a2 2 0 0 0-2 2v3h2V5h18v14h-7v2h7a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zM1 18v3h3a3 3 0 0 0-3-3zm0-4v2a5 5 0 0 1 5 5h2a7 7 0 0 0-7-7zm0-4v2a9 9 0 0 1 9 9h2A11 11 0 0 0 1 10z");
+  // The visitor may close the list of devices again: nothing to do then.
+  tv.addEventListener("click", () => load().then((context) => context.requestSession()).catch(() => {}));
+  uncast.addEventListener("click", () => load().then((context) => context.endCurrentSession(true)).catch(() => {}));
 }
 look();
 </script></body></html>"""
@@ -199,6 +283,6 @@ def player_page(item: dict) -> tuple[str, str]:
         "source": script_text(f"{WATCH_PATH}{item['id']}/live.m3u8"),
         "poster": script_text(poster if poster.startswith("https://") else ""),
     }
-    csp = (f"default-src 'none'; script-src 'nonce-{nonce}'; style-src 'unsafe-inline'; img-src https:; media-src 'self' blob:; "
+    csp = (f"default-src 'none'; script-src 'nonce-{nonce}' https://www.gstatic.com; style-src 'unsafe-inline'; img-src https:; media-src 'self' blob:; "
            "connect-src 'self'; worker-src blob:; base-uri 'none'; form-action 'none'; frame-ancestors *")
     return page, csp

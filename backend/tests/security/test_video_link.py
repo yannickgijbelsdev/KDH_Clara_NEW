@@ -63,6 +63,10 @@ def test_a_broadcast_from_start_to_end(client, key, live_dir):
     assert "#EXT-X-DISCONTINUITY\n" not in text and "ENDLIST" not in text
     piece = client.get(f"/api/videos/watch/{endpoint}/{files[-1]}")
     assert piece.content == PIECE and piece.headers["content-type"] == "video/mp2t"
+    # A Chromecast reads the video from a page of Google.
+    for path in ("live.m3u8", files[-1]):
+        got = client.get(f"/api/videos/watch/{endpoint}/{path}", headers={"Origin": "https://www.gstatic.com"})
+        assert got.headers["access-control-allow-origin"] == "*"
     assert len(list((live_dir / endpoint).iterdir())) == live_video.KEEP
     public = client.get(f"/api/videos/public/{endpoint}").json()
     assert public["is_live"] and "live" not in public
@@ -172,6 +176,8 @@ def test_the_player_can_be_shown_on_other_sites_and_runs_only_its_own_script(cli
     assert "<script>alert" not in page.text
     assert "frame-ancestors *" in page.headers["content-security-policy"] and "x-frame-options" not in page.headers
     assert "'unsafe-inline'" not in page.headers["content-security-policy"].split("script-src")[1].split(";")[0]
+    assert "controls muted" in page.text  # always starts without sound
+    assert client.get(f"/api/videos/watch/{endpoint}?card=1").status_code == 200
     assert client.get("/api/videos/watch/hls.js").headers["content-type"].startswith("text/javascript")
 
 
