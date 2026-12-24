@@ -10,6 +10,8 @@
 
 **Bijgewerkt:** 23-12-2026 03:38 (volledige run) – `main` (nu commit `b808a55`) is in deze branch gemerged (gewone merge). Nieuw op `main`: één commit die de Koodh Support-balk compacter maakt op schermen smaller dan 1280px (`KoodhQueueBar.js`, `SupportQueueBar.js`). Nagekeken: enkel CSS-klassen en een `title`-attribuut, geen nieuwe data, routes of HTML-invoer. Opnieuw gescand met gitleaks, pip-audit en `yarn audit`. Nieuw: bevinding 20 (Info, build-tooling). Geen nieuwe code-fixes. De samenvattingstabel hieronder telt de bevindingen van vóór deze update.
 
+**Bijgewerkt:** 24-12-2026 12:38 (incrementele run) – nieuwe commit `10d6d8329b7d4c73a276ceea97a9e16c5635d519` op `main` (live video van Clara Frames Studio naar de Video Endpoints: verbindingssleutels, upload van videostukjes en een eigen publieke speler) nagekeken en in deze branch gemerged (gewone merge, conflictvrij). Eén nieuwe bevinding (#21, Laag, aanbeveling). Geen nieuwe code-fixes. Geen geheimen in de nieuwe commit en geen gewijzigde dependencies.
+
 ## Samenvatting
 | Ernst | Aantal | Opgelost in deze branch |
 |---|---|---|
@@ -134,7 +136,15 @@ Het grootste probleem zit in de multi-tenant scheiding. **Alle klanten delen é�
 - **Hoe zou een aanvaller dit gebruiken (concept):** alleen door een kwaadaardig, extreem genest SVG- of HTML-bestand in het project of in een dependency te krijgen, zodat de build vastloopt of crasht. Geen risico voor bezoekers of voor de draaiende app.
 - **Fix (aanbeveling):** de fix zit pas in `domutils` 4.1.0, een major-sprong ten opzichte van de 1.x/2.x die `css-select` hier verwacht. Een geforceerde `resolutions`-regel kan de build breken, dus niet toegepast. Neem dit mee in de geplande overstap van CRA/`react-scripts` naar Vite (zie bevinding 14).
 
+### 21. [Laag] Clara Frames-verbindingssleutel: geen grens op het aantal endpoints en de schijfruimte – AANBEVELING (run 24-12-2026)
+- **Bestand:** `backend/routers/video_link.py` regel 98–108 (`studio_create_endpoint`) en 111–128 (`studio_add_piece`); `backend/services/live_video.py` regel 21–25 (`KEEP = 12`, `MAX_PIECE_BYTES = 32 MB`) en 62–91 (`add_piece`).
+- **Wat is het risico?** Wie een verbindingssleutel heeft, kan onbeperkt nieuwe video endpoints aanmaken en naar elk ervan stukjes video sturen. Per endpoint blijven tot 12 stukjes van max. 32 MB op de schijf staan (±384 MB), ook nadat de uitzending gestopt is, tot iemand het endpoint verwijdert. Er is geen rate limit op deze routes en een sleutel verloopt nooit. Met een gelekte sleutel (bv. uit een config-bestand op een studio-pc) kan iemand zo de schijf van de productiehost vullen, waarna Clara en andere containers op dezelfde host stoppen met schrijven.
+- **Hoe zou een aanvaller dit gebruiken (concept):** met een gelekte sleutel in een lus endpoints aanmaken en naar elk 12 geldige MPEG-TS-stukjes van 32 MB sturen, tot de schijf vol is.
+- **Wat goed zit:** sleutels zijn 256 bit willekeurig en enkel als SHA-256-hash bewaard; een sleutel werkt alleen voor de eigen site (getest); het beheren van sleutels vraagt editor/admin op die site en `SiteAccessMiddleware` controleert de site-header; de bestandsnamen in de publieke route zijn met een strikte regex afgeschermd tegen path traversal; de spelerpagina heeft een CSP met nonce en de titel en poster worden correct ge-escaped; `serialize_video` geeft het interne `live`-veld niet terug.
+- **Fix (aanbeveling, niet toegepast omdat het gedrag voor de studio kan veranderen):** een maximum aantal endpoints per site dat via een sleutel aangemaakt mag worden (bv. 20); `MAX_PIECE_BYTES` verlagen naar wat een stuk van ±4 seconden echt nodig heeft (bv. 8 MB); de bestanden van een endpoint wissen zodra de uitzending stopt of na `LIVE_FOR * 2` seconden zonder nieuw stuk; een rate limit op `/api/video-link/*`; en optioneel een vervaldatum of "laatst gebruikt"-opkuis voor sleutels.
+
 ## Build- en testresultaten (na de fix)
+- **Run 24-12-2026 12:38 (na de merge van `main`):** merge conflictvrij (`backend/middleware/security_headers.py` automatisch samengevoegd). `backend/tests/security`: **240 geslaagd**, inclusief de nieuwe `test_video_link.py` (cross-site-sleutel, rechten op sleutels, spelerpagina). Frontend en dependencies niet gewijzigd door deze branch, dus niet opnieuw gebouwd. Gitleaks en semgrep waren in deze sessie niet beschikbaar; de nieuwe commit is met een patroonzoektocht op geheimen nagekeken (niets gevonden).
 - **Run 23-12-2026 (na de merge van `main`):** de merge was conflictvrij en raakt alleen twee frontend-bestanden die deze branch niet wijzigt. `yarn install --frozen-lockfile` en `craco build` (frontend) geslaagd. Backend ongewijzigd ten opzichte van de vorige run, dus de securitytestsuite is niet opnieuw gedraaid.
 - **Run 21-12-2026, 15:38:** `backend/tests/security`: **224 geslaagd**. De nieuwe test faalt zonder de fix en slaagt ermee. `ruff check`: evenveel meldingen als op `main`. `pip-audit`: geen gekende kwetsbaarheden. `yarn audit`: ongewijzigd (35 meldingen). Frontend-build: geslaagd, met bestaande lintwaarschuwingen (met `CI=true` stopt de build op die waarschuwingen; de frontend is in deze branch zelf niet aangepast). Geheimen: patroonzoektocht over de commits sinds 19-12 op alle branches, niets gevonden. Gitleaks en semgrep zijn in deze run niet gebruikt.
 - **Run 21-12-2026:** `backend/tests/security`: **217 geslaagd** (215 + 2 nieuwe). `pip-audit`: geen gekende kwetsbaarheden. `yarn audit`: ongewijzigd (35 meldingen, allemaal via `react-scripts`).
@@ -151,6 +161,7 @@ Het grootste probleem zit in de multi-tenant scheiding. **Alle klanten delen é�
 - Bevindingen 10–14: acties pinnen op SHA, headers in nginx en de worker, de stream-proxy beperken, migreren weg van `react-scripts`.
 - Geen secrets om te roteren in deze repo (gitleaks-treffer is een testwaarde). Een history rewrite is niet nodig.
 - Aanbeveling: nieuwe `domutils`-adviezen (bevinding 20) meenemen in de overstap naar Vite.
+- Aanbeveling (bevinding 21): grenzen zetten op wat een Clara Frames-verbindingssleutel mag aanmaken en op de schijf mag achterlaten.
 
 ---
 ⚠️ Niet mergen of deployen zonder akkoord van Yannick.
