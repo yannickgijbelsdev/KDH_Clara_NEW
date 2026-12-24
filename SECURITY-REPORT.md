@@ -12,6 +12,8 @@
 
 **Bijgewerkt:** 24-12-2026 12:38 (incrementele run) – nieuwe commit `10d6d8329b7d4c73a276ceea97a9e16c5635d519` op `main` (live video van Clara Frames Studio naar de Video Endpoints: verbindingssleutels, upload van videostukjes en een eigen publieke speler) nagekeken en in deze branch gemerged (gewone merge, conflictvrij). Eén nieuwe bevinding (#21, Laag, aanbeveling). Geen nieuwe code-fixes. Geen geheimen in de nieuwe commit en geen gewijzigde dependencies.
 
+**Bijgewerkt:** 24-12-2026 18:38 (incrementele run) – twee nieuwe commits op `main` (`9c0b8b5` lopende uitzending op de kaart van een video endpoint, `43e3daf929fe5326271166ae1f2d6ce9924a6fe0` live speler start altijd zonder geluid, casten naar Chromecast en AirPlay) nagekeken en in deze branch gemerged (gewone merge, conflictvrij). Twee nieuwe bevindingen (#22 Laag, aanbeveling; #23 Info). Geen nieuwe code-fixes. Geen geheimen in de nieuwe commits en geen gewijzigde dependencies.
+
 ## Samenvatting
 | Ernst | Aantal | Opgelost in deze branch |
 |---|---|---|
@@ -143,7 +145,18 @@ Het grootste probleem zit in de multi-tenant scheiding. **Alle klanten delen é�
 - **Wat goed zit:** sleutels zijn 256 bit willekeurig en enkel als SHA-256-hash bewaard; een sleutel werkt alleen voor de eigen site (getest); het beheren van sleutels vraagt editor/admin op die site en `SiteAccessMiddleware` controleert de site-header; de bestandsnamen in de publieke route zijn met een strikte regex afgeschermd tegen path traversal; de spelerpagina heeft een CSP met nonce en de titel en poster worden correct ge-escaped; `serialize_video` geeft het interne `live`-veld niet terug.
 - **Fix (aanbeveling, niet toegepast omdat het gedrag voor de studio kan veranderen):** een maximum aantal endpoints per site dat via een sleutel aangemaakt mag worden (bv. 20); `MAX_PIECE_BYTES` verlagen naar wat een stuk van ±4 seconden echt nodig heeft (bv. 8 MB); de bestanden van een endpoint wissen zodra de uitzending stopt of na `LIVE_FOR * 2` seconden zonder nieuw stuk; een rate limit op `/api/video-link/*`; en optioneel een vervaldatum of "laatst gebruikt"-opkuis voor sleutels.
 
+### 22. [Laag] CSP van de publieke videospeler laat scripts van heel `www.gstatic.com` toe – AANBEVELING (run 24-12-2026, 18:38)
+- **Bestand:** `backend/services/live_video.py` regel 286 (`script-src 'nonce-…' https://www.gstatic.com`) in `player_page`.
+- **Wat is het risico?** Voor de Chromecast-knop mag de spelerpagina nu elk script van `https://www.gstatic.com` laden, niet alleen het Cast-script. Op dat domein staan ook andere publieke Google-bibliotheken (bv. oude AngularJS-bundels) die gekend zijn als manier om een CSP te omzeilen. De CSP is hier de tweede verdedigingslinie: zolang de pagina geen HTML-injectie heeft, is er geen direct misbruik. De titel en poster worden correct ge-escaped (`script_text`, getest), dus vandaag is er geen injectiepunt bekend.
+- **Hoe zou een aanvaller dit gebruiken (concept):** als er ooit een HTML-injectie in de spelerpagina sluipt (bv. via een nieuw veld), kan een aanvaller een `<script src>` naar een gadget-bibliotheek op `www.gstatic.com` invoegen en zo toch JavaScript uitvoeren op het domein van de Clara-backend, ondanks de nonce.
+- **Fix (aanbeveling, niet toegepast omdat Chromecast hier niet te testen is en een te strikt pad de cast-knop breekt):** `https://www.gstatic.com` vervangen door de mappen die het Cast SDK echt gebruikt, bv. `https://www.gstatic.com/cv/js/sender/ https://www.gstatic.com/cast/sdk/libs/`, en daarna in Chrome met een Chromecast testen of de knop nog werkt (kijk in de console naar CSP-meldingen).
+
+### 23. [Info] Publieke HLS-playlist en videostukjes met `Access-Control-Allow-Origin: *` – GEEN ACTIE (run 24-12-2026, 18:38)
+- **Bestand:** `backend/routers/video_link.py` regel 140 (`ANY_SITE`), 166 en 176.
+- **Beoordeling:** nodig omdat een Chromecast de video ophaalt vanaf een pagina van Google. De routes waren al publiek (zonder login), geven geen cookies of andere gebruikersgegevens mee en `allow-credentials` staat niet aan. De bestandsnaam blijft met een strikte regex (`fullmatch`) afgeschermd tegen path traversal. Andere sites kunnen de stream nu ook rechtstreeks in hun eigen speler gebruiken; dat kon via de embedbare speler (`frame-ancestors *`) al. Bijkomend nagekeken zonder bevinding: de nieuwe `?card=1`-modus, `LiveCardVideo` (iframe naar de eigen speler), de nieuwe 20-secondenpolling op `/api/videos` (met de bestaande auth-headers) en het dynamisch laden van het Cast-script pas na een klik.
+
 ## Build- en testresultaten (na de fix)
+- **Run 24-12-2026 18:38 (na de merge van `main`):** merge conflictvrij. `backend/tests/security`: **240 geslaagd** (inclusief de nieuwe CORS- en `?card=1`-checks in `test_video_link.py`). Frontend en dependencies niet gewijzigd door deze branch, dus niet opnieuw gebouwd. Nieuwe commits met een patroonzoektocht op geheimen nagekeken: niets gevonden.
 - **Run 24-12-2026 12:38 (na de merge van `main`):** merge conflictvrij (`backend/middleware/security_headers.py` automatisch samengevoegd). `backend/tests/security`: **240 geslaagd**, inclusief de nieuwe `test_video_link.py` (cross-site-sleutel, rechten op sleutels, spelerpagina). Frontend en dependencies niet gewijzigd door deze branch, dus niet opnieuw gebouwd. Gitleaks en semgrep waren in deze sessie niet beschikbaar; de nieuwe commit is met een patroonzoektocht op geheimen nagekeken (niets gevonden).
 - **Run 23-12-2026 (na de merge van `main`):** de merge was conflictvrij en raakt alleen twee frontend-bestanden die deze branch niet wijzigt. `yarn install --frozen-lockfile` en `craco build` (frontend) geslaagd. Backend ongewijzigd ten opzichte van de vorige run, dus de securitytestsuite is niet opnieuw gedraaid.
 - **Run 21-12-2026, 15:38:** `backend/tests/security`: **224 geslaagd**. De nieuwe test faalt zonder de fix en slaagt ermee. `ruff check`: evenveel meldingen als op `main`. `pip-audit`: geen gekende kwetsbaarheden. `yarn audit`: ongewijzigd (35 meldingen). Frontend-build: geslaagd, met bestaande lintwaarschuwingen (met `CI=true` stopt de build op die waarschuwingen; de frontend is in deze branch zelf niet aangepast). Geheimen: patroonzoektocht over de commits sinds 19-12 op alle branches, niets gevonden. Gitleaks en semgrep zijn in deze run niet gebruikt.
@@ -162,6 +175,7 @@ Het grootste probleem zit in de multi-tenant scheiding. **Alle klanten delen é�
 - Geen secrets om te roteren in deze repo (gitleaks-treffer is een testwaarde). Een history rewrite is niet nodig.
 - Aanbeveling: nieuwe `domutils`-adviezen (bevinding 20) meenemen in de overstap naar Vite.
 - Aanbeveling (bevinding 21): grenzen zetten op wat een Clara Frames-verbindingssleutel mag aanmaken en op de schijf mag achterlaten.
+- Aanbeveling (bevinding 22): de CSP van de videospeler beperken tot de mappen van het Cast SDK en daarna Chromecast testen.
 
 ---
 ⚠️ Niet mergen of deployen zonder akkoord van Yannick.
