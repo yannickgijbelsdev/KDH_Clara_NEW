@@ -172,6 +172,7 @@ def test_the_player_can_be_shown_on_other_sites_and_runs_only_its_own_script(cli
     assert "<script>alert" not in page.text
     assert "frame-ancestors *" in page.headers["content-security-policy"] and "x-frame-options" not in page.headers
     assert "'unsafe-inline'" not in page.headers["content-security-policy"].split("script-src")[1].split(";")[0]
+    assert client.get(f"/api/videos/watch/{endpoint}?card=1").status_code == 200
     assert client.get("/api/videos/watch/hls.js").headers["content-type"].startswith("text/javascript")
 
 

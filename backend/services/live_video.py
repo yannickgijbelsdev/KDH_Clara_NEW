@@ -133,6 +133,7 @@ video{position:absolute;inset:0;width:100%%;height:100%%;object-fit:contain}
 background:#09090b center/cover no-repeat}
 #wait span{background:rgba(9,9,11,.72);padding:10px 18px;border-radius:999px}
 #sound{position:absolute;left:16px;top:16px;border:0;border-radius:999px;padding:10px 18px;font:inherit;background:#fff;color:#09090b;cursor:pointer}
+.card #wait{font-size:12px;padding:12px}
 [hidden]{display:none!important}
 </style></head><body>
 <video id="video" playsinline controls hidden></video>
@@ -143,6 +144,9 @@ background:#09090b center/cover no-repeat}
 const source = %(source)s, poster = %(poster)s;
 const video = document.getElementById("video"), wait = document.getElementById("wait"), sound = document.getElementById("sound");
 let hls = null, playing = false, seen = false;
+// On the cards in Clara (?card): only the picture, and no video while nobody looks at the page.
+const card = new URLSearchParams(location.search).has("card");
+if (card) { document.body.className = "card"; video.controls = false; video.muted = true; }
 if (poster) wait.style.backgroundImage = "url(" + JSON.stringify(poster) + ")";
 function show(on) {
   playing = on; video.hidden = !on; wait.hidden = on;
@@ -174,15 +178,18 @@ video.addEventListener("ended", stop);
 video.addEventListener("error", () => { if (!hls && playing) stop(); });
 video.addEventListener("volumechange", () => { if (!video.muted) sound.hidden = true; });
 sound.addEventListener("click", () => { video.muted = false; sound.hidden = true; });
+async function check() {
+  if (playing || (card && document.hidden)) return;
+  try {
+    const answer = await fetch(source, { cache: "no-store" });
+    if (answer.ok && !(await answer.text()).includes("#EXT-X-ENDLIST") && !playing && !(card && document.hidden)) start();
+  } catch { /* try again */ }
+}
 async function look() {
-  if (!playing) {
-    try {
-      const answer = await fetch(source, { cache: "no-store" });
-      if (answer.ok && !(await answer.text()).includes("#EXT-X-ENDLIST")) start();
-    } catch { /* try again */ }
-  }
+  await check();
   setTimeout(look, 5000);
 }
+if (card) document.addEventListener("visibilitychange", () => { if (document.hidden) stop(); else check(); });
 look();
 </script></body></html>"""
 
