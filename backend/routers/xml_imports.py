@@ -114,11 +114,33 @@ async def _verify_api_key(authorization: str = Header(None)):
     return key_doc
 
 
+async def _require_site(current_user: dict, main_site_id: str | None, status_code: int = 403) -> None:
+    """Imports and agent keys belong to one main site: only people who may open it."""
+    from services.site_scope import can_open_site, is_system_admin
+    if not main_site_id:
+        if is_system_admin(current_user):
+            return
+    elif await can_open_site(current_user, main_site_id):
+        return
+    if status_code == 404:
+        raise HTTPException(status_code=404, detail="Import not found")
+    raise HTTPException(status_code=403, detail="You don't have access to this site")
+
+
+async def _import_for(import_id: str, current_user: dict) -> dict:
+    doc = await db.xml_imports.find_one({"id": import_id}, {"_id": 0})
+    if not doc:
+        raise HTTPException(status_code=404, detail="Import not found")
+    await _require_site(current_user, doc.get("main_site_id"), status_code=404)
+    return doc
+
+
 # ── API Key Management ──
 
 @xml_imports_router.post("/api-keys")
 async def create_api_key(body: ApiKeyCreate, current_user: dict = Depends(get_current_user)):
     """Create a new API key for a main site (agent authentication)."""
+    await _require_site(current_user, body.main_site_id)
     # Generate a secure random key
     raw_key = f"clara_{secrets.token_urlsafe(32)}"
     key_hash = hashlib.sha256(raw_key.encode()).hexdigest()
@@ -146,6 +168,7 @@ async def list_api_keys(
     current_user: dict = Depends(get_current_user),
 ):
     """List API keys for a main site."""
+    await _require_site(current_user, main_site_id)
     keys = await db.xml_api_keys.find(
         {"main_site_id": main_site_id},
         {"_id": 0, "key_hash": 0}
@@ -156,6 +179,10 @@ async def list_api_keys(
 @xml_imports_router.delete("/api-keys/{key_id}")
 async def delete_api_key(key_id: str, current_user: dict = Depends(get_current_user)):
     """Deactivate an API key."""
+    key = await db.xml_api_keys.find_one({"id": key_id}, {"_id": 0, "main_site_id": 1})
+    if not key:
+        raise HTTPException(status_code=404, detail="API key not found")
+    await _require_site(current_user, key.get("main_site_id"))
     result = await db.xml_api_keys.update_one(
         {"id": key_id},
         {"$set": {"active": False}}
@@ -293,6 +320,7 @@ async def list_imports(
 ):
     """List XML imports with filtering, sorting, and pagination."""
     main_site_id = params.main_site_id or await get_main_site_id_from_header(request)
+    await _require_site(current_user, main_site_id)
 
     query = {}
     if main_site_id:
@@ -339,9 +367,7 @@ async def agent_list_imports(
 @xml_imports_router.get("/{import_id}")
 async def get_import(import_id: str, current_user: dict = Depends(get_current_user)):
     """Get details of a specific import."""
-    doc = await db.xml_imports.find_one({"id": import_id}, {"_id": 0})
-    if not doc:
-        raise HTTPException(status_code=404, detail="Import not found")
+    doc = await _import_for(import_id, current_user)
     return doc
 
 
@@ -364,9 +390,7 @@ async def agent_get_import(import_id: str, key_doc: dict = Depends(_verify_api_k
 @xml_imports_router.get("/{import_id}/download")
 async def download_xml(import_id: str, current_user: dict = Depends(get_current_user)):
     """Download the original XML file."""
-    doc = await db.xml_imports.find_one({"id": import_id}, {"_id": 0})
-    if not doc:
-        raise HTTPException(status_code=404, detail="Import not found")
+    doc = await _import_for(import_id, current_user)
 
     try:
         if is_s3_configured():
@@ -389,9 +413,7 @@ async def download_xml(import_id: str, current_user: dict = Depends(get_current_
 @xml_imports_router.get("/{import_id}/preview")
 async def preview_xml(import_id: str, current_user: dict = Depends(get_current_user)):
     """Get XML content for preview (read-only)."""
-    doc = await db.xml_imports.find_one({"id": import_id}, {"_id": 0})
-    if not doc:
-        raise HTTPException(status_code=404, detail="Import not found")
+    doc = await _import_for(import_id, current_user)
 
     try:
         if is_s3_configured():
@@ -409,9 +431,7 @@ async def preview_xml(import_id: str, current_user: dict = Depends(get_current_u
 @xml_imports_router.delete("/{import_id}")
 async def delete_import(import_id: str, current_user: dict = Depends(get_current_user)):
     """Delete an import and its XML file."""
-    doc = await db.xml_imports.find_one({"id": import_id}, {"_id": 0})
-    if not doc:
-        raise HTTPException(status_code=404, detail="Import not found")
+    doc = await _import_for(import_id, current_user)
 
     # Delete from S3
     try:
