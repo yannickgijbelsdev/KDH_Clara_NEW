@@ -136,6 +136,10 @@ async def studio_stop(source: str = Query(min_length=1, max_length=64), item: di
 
 
 # ── Viewers ──────────────────────────────────────────────────────────────
+# A Chromecast fetches the live video itself, from a page of Google.
+ANY_SITE = {"Access-Control-Allow-Origin": "*"}
+
+
 @watch_router.get("/hls.js")
 async def player_script():
     return FileResponse(ROOT_DIR / "static" / "hls.light.min.js", media_type="text/javascript")
@@ -159,7 +163,7 @@ async def live_playlist(video_id: str):
     text = live_video.playlist(await _watched(video_id))
     if text is None:
         raise HTTPException(status_code=404, detail="Not live")
-    return Response(text, media_type="application/vnd.apple.mpegurl")
+    return Response(text, media_type="application/vnd.apple.mpegurl", headers=ANY_SITE)
 
 
 @watch_router.get("/{video_id}/{file}")
@@ -169,4 +173,4 @@ async def live_piece(video_id: str, file: str):
     path = live_video.piece_path(video_id, file)
     if not path.is_file():
         raise HTTPException(status_code=404, detail="Not found")
-    return FileResponse(path, media_type="video/mp2t")
+    return FileResponse(path, media_type="video/mp2t", headers=ANY_SITE)
