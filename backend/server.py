@@ -89,6 +89,7 @@ from routers.data_transfer import data_transfer_router
 from routers.news_public import news_public_router
 from routers.clara_flows import clara_flows_router
 from routers.video_endpoints import video_router, public_video_router
+from routers.video_link import video_link_router, watch_router
 from routers.liveblog import liveblog_router
 from routers.video_uploads import video_upload_router
 from routers.qr_codes import qr_router
@@ -210,6 +211,8 @@ api_router.include_router(enterprise_router)
 api_router.include_router(data_transfer_router)
 api_router.include_router(video_router)
 api_router.include_router(public_video_router)
+api_router.include_router(watch_router)
+api_router.include_router(video_link_router)
 api_router.include_router(liveblog_router)
 api_router.include_router(video_upload_router)
 api_router.include_router(qr_router)

@@ -156,14 +156,24 @@ def build_upload_embed_html(uploaded_url: str, poster_url: str | None = None) ->
 
 def serialize_video(item: dict) -> dict:
     """Augment a stored VideoEndpoint dict with derived ``platform``,
-    ``embed_html`` and ``thumbnail_url`` fields for API responses."""
+    ``embed_html`` and ``thumbnail_url`` fields for API responses.
+
+    While Clara Frames Studio broadcasts to the endpoint, its live player takes
+    the place of the usual video."""
+    from services.live_video import is_live, player_html
     out = dict(item)
     out.pop("_id", None)
+    out.pop("live", None)
+    out["is_live"] = is_live(item)
     uploaded_url = (item.get("uploaded_url") or "").strip()
     embed_code = (item.get("embed_code") or "").strip()
     poster = (item.get("poster_url") or "").strip() or None
 
-    if uploaded_url:
+    if out["is_live"] or (item.get("live_input") and not (uploaded_url or embed_code)):
+        out["platform"] = "live"
+        out["embed_html"] = player_html(item["id"])
+        out["thumbnail_url"] = poster
+    elif uploaded_url:
         out["platform"] = "upload"
         out["embed_html"] = build_upload_embed_html(uploaded_url, poster)
         out["thumbnail_url"] = poster

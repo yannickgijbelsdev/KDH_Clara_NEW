@@ -104,9 +104,9 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
         response.headers.setdefault("Permissions-Policy", _PERMISSIONS_POLICY)
         response.headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
-        # Animated featured image page: websites show it in an iframe. It sends
-        # its own strict CSP (with frame-ancestors *), so no SAMEORIGIN here.
-        if path.startswith("/api/news/articles/") and path.endswith("/image"):
+        # Animated featured image page and the live video player: websites show them in
+        # an iframe. They send their own strict CSP (with frame-ancestors *), so no SAMEORIGIN here.
+        if (path.startswith("/api/news/articles/") and path.endswith("/image")) or path.startswith("/api/videos/watch/"):
             if "X-Frame-Options" in response.headers:
                 del response.headers["X-Frame-Options"]
             response.headers["Cross-Origin-Resource-Policy"] = "cross-origin"

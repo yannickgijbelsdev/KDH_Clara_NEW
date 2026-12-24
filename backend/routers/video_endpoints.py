@@ -26,6 +26,7 @@ from models.video_endpoints import (
     VideoEndpointUpdate,
     VideoEndpointResponse,
 )
+from services import live_video
 from services.video_embed import serialize_video
 from services.auth import require_editor_or_admin, require_upload_access
 from services.s3_storage import upload_file_to_s3, delete_file_from_s3, is_s3_configured
@@ -148,10 +149,10 @@ async def create_video_endpoint(
     request: Request,
     current_user: dict = Depends(require_editor_or_admin),
 ):
-    if not (payload.embed_code or payload.uploaded_url):
+    if not (payload.embed_code or payload.uploaded_url or payload.live_input):
         raise HTTPException(
             status_code=400,
-            detail="Provide either an embed_code (URL / iframe) or upload a file first.",
+            detail="Provide an embed_code (URL / iframe), upload a file first, or choose live video.",
         )
 
     main_site_id = await get_main_site_id_from_header(request)
@@ -165,6 +166,7 @@ async def create_video_endpoint(
         "uploaded_url": (payload.uploaded_url or "").strip() or None,
         "uploaded_key": (payload.uploaded_key or "").strip() or None,
         "poster_url": (payload.poster_url or "").strip() or None,
+        "live_input": payload.live_input,
         "tags": payload.tags or [],
         "main_site_id": main_site_id,
         "team_id": current_user.get("team_id"),
@@ -220,6 +222,7 @@ async def delete_video_endpoint(
             await delete_file_from_s3(key)
         except Exception:  # noqa: BLE001 — best-effort cleanup
             pass
+    live_video.remove_files(video_id)
     # Clear references on shows that pointed to this endpoint
     await db.shows.update_many(
         {"video_endpoint_id": video_id},

@@ -14,9 +14,13 @@ const EMBED_HOSTS = [
   'embed.tiktok.com', 'www.tiktok.com',
 ];
 
+// Clara's own player for live video.
+const CLARA = new URL(process.env.REACT_APP_BACKEND_URL || '/', window.location.origin).origin;
+
 function allowedEmbed(src) {
   try {
     const url = new URL(src, window.location.origin);
+    if (url.origin === CLARA && url.pathname.startsWith('/api/videos/watch/')) return true;
     return url.protocol === 'https:' && EMBED_HOSTS.includes(url.hostname);
   } catch {
     return false;

@@ -463,3 +463,6 @@ memory/
 .env
 .env.*
 !.env.example
+
+# Live video from Clara Frames: only the last minute, rewritten all the time
+backend/uploads/live_video/
