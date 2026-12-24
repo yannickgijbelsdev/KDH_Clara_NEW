@@ -113,6 +113,10 @@ PUBLIC_ROUTES = {
     "/api/videos/public/live",
     "/api/videos/public/show/{show_id}",
     "/api/videos/public/{video_id}",
+    "/api/videos/watch/hls.js",
+    "/api/videos/watch/{video_id}",
+    "/api/videos/watch/{video_id}/live.m3u8",
+    "/api/videos/watch/{video_id}/{file}",
     # Static files by unguessable key, limited to their own prefix
     "/api/media/serve/{asset_id}",
     "/api/task-boards/attachments/download/{file_key:path}",
@@ -126,6 +130,11 @@ PUBLIC_ROUTES = {
     "/api/uploads/show_images/{file_key}",
     "/api/uploads/show_title_images/{file_key}",
     "/api/uploads/site_logos/{file_key}",
+    # Clara Frames Studio: own connection key per site, checked in the route
+    "/api/video-link",
+    "/api/video-link/endpoints",
+    "/api/video-link/endpoints/{endpoint_id}/pieces/{run}/{number}",
+    "/api/video-link/endpoints/{endpoint_id}/stop",
     # Own credential: API key, MCP token, webhook token, OAuth state, signed link or ?auth= token checked in the route
     "/api/calls/join/{token}",
     "/api/calls/join/{token}/accept",

@@ -4,7 +4,8 @@
  * ------------------
  * Manages the reusable library of video endpoints. Each endpoint is either:
  *   - an embed (YouTube, Vimeo, Twitch, Dailymotion, raw iframe)  OR
- *   - an uploaded file (mp4 / webm / mov) pushed to S3
+ *   - an uploaded file (mp4 / webm / mov) pushed to S3  OR
+ *   - live video from Clara Frames Studio (see VideoLinkDialog)
  *
  * Editors create, preview, and copy embed snippets here; shows in the
  * Calendar can link to one of these endpoints to expose video info via the
@@ -33,6 +34,7 @@ import {
   Play,
   Code as CodeIcon,
   ChevronDown,
+  Radio,
 } from 'lucide-react';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
@@ -47,6 +49,7 @@ import usePageTitle from '../hooks/usePageTitle';
 import { confirmAction, promptText } from '../lib/dialogs';
 import { PageHeader, HeaderButton, PageTabs } from '../components/shell/PageHeader';
 import { sanitizeEmbed } from '../lib/sanitize';
+import VideoLinkDialog from '../components/VideoLinkDialog';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -63,10 +66,11 @@ const PLATFORM_BADGES = {
   twitch: { label: 'Twitch', class: 'bg-violet-100 text-violet-700 border-violet-200' },
   dailymotion: { label: 'Dailymotion', class: 'bg-[#7380b6]/15 text-[#4a5583] border-[#7380b6]/30' },
   iframe: { label: 'Custom iframe', class: 'bg-zinc-100 text-zinc-700 border-zinc-200' },
+  live: { label: 'Clara Frames', class: 'bg-rose-100 text-rose-700 border-rose-200' },
   upload: { label: 'Uploaded', class: 'bg-emerald-100 text-emerald-700 border-emerald-200' },
 };
 
-const empty = { name: '', description: '', type: 'show', embed_code: '', uploaded_url: '', uploaded_key: '', poster_url: '', tags: [] };
+const empty = { name: '', description: '', type: 'show', embed_code: '', uploaded_url: '', uploaded_key: '', poster_url: '', live_input: false, tags: [] };
 
 export default function VideoEndpointsPage() {
   usePageTitle('Video Endpoints');
@@ -85,6 +89,7 @@ export default function VideoEndpointsPage() {
   const [uploadProgress, setUploadProgress] = useState(null);
   const [previewItem, setPreviewItem] = useState(null);
   const [schedule, setSchedule] = useState([]);
+  const [linkOpen, setLinkOpen] = useState(false);
   const [scheduleOpen, setScheduleOpen] = useState(true);
 
   const headers = useMemo(() => {
@@ -126,6 +131,7 @@ export default function VideoEndpointsPage() {
       uploaded_url: item.uploaded_url || '',
       uploaded_key: item.uploaded_key || '',
       poster_url: item.poster_url || '',
+      live_input: !!item.live_input,
       tags: item.tags || [],
     });
     setDialogOpen(true);
@@ -133,8 +139,8 @@ export default function VideoEndpointsPage() {
 
   const save = async () => {
     if (!draft.name.trim()) { toast.error('Name is required'); return; }
-    if (!draft.embed_code && !draft.uploaded_url) {
-      toast.error('Provide an embed URL/code or upload a file');
+    if (!draft.embed_code && !draft.uploaded_url && !draft.live_input) {
+      toast.error('Provide an embed URL/code, upload a file or choose live video');
       return;
     }
     setSaving(true);
@@ -205,7 +211,12 @@ export default function VideoEndpointsPage() {
       <PageHeader
         title="Video endpoints"
         subtitle={<>Video embeds and uploaded ads to link to shows, exposed through <code className="bg-zinc-100 px-1 rounded">/api/videos</code>.</>}
-        actions={<HeaderButton primary icon={Plus} onClick={openCreate} data-testid="new-video-endpoint-btn">New endpoint</HeaderButton>}
+        actions={(
+          <>
+            <HeaderButton icon={Radio} onClick={() => setLinkOpen(true)} data-testid="video-link-btn">Connect Clara Frames</HeaderButton>
+            <HeaderButton primary icon={Plus} onClick={openCreate} data-testid="new-video-endpoint-btn">New endpoint</HeaderButton>
+          </>
+        )}
       />
 
       <div className="flex items-center gap-3 mb-6 flex-wrap">
@@ -332,6 +343,9 @@ export default function VideoEndpointsPage() {
                     <span className={`text-[10px] font-medium px-2 py-0.5 rounded border ${badge.class}`}>
                       {badge.label}
                     </span>
+                    {item.is_live && (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-rose-600 !text-white" data-testid={`video-live-${item.id}`}>LIVE</span>
+                    )}
                   </div>
                 </div>
                 <div className="p-4 space-y-2">
@@ -365,7 +379,7 @@ export default function VideoEndpointsPage() {
                         <CodeIcon className="w-4 h-4" />
                       </button>
                       <a
-                        href={item.embed_code || item.uploaded_url || '#'}
+                        href={item.platform === 'live' ? `${API}/videos/watch/${item.id}` : (item.embed_code || item.uploaded_url || '#')}
                         target="_blank"
                         rel="noreferrer"
                         className="p-1.5 text-zinc-400 hover:text-zinc-700 transition"
@@ -451,8 +465,19 @@ export default function VideoEndpointsPage() {
             </div>
 
             <div className="border border-zinc-200 rounded-lg p-3 bg-zinc-50/50">
-              <Label className="text-xs font-semibold text-zinc-700">Source — embed code OR upload</Label>
-              <div className="mt-2 space-y-2">
+              <Label className="text-xs font-semibold text-zinc-700">Source</Label>
+              <label className="mt-2 flex items-start gap-3 rounded-md border border-zinc-200 bg-white px-3 py-2.5">
+                <Switch
+                  checked={draft.live_input}
+                  onCheckedChange={(live_input) => setDraft({ ...draft, live_input, ...(live_input && { embed_code: '', uploaded_url: '', uploaded_key: '' }) })}
+                  data-testid="video-live-input"
+                />
+                <span className="text-sm text-zinc-800">
+                  Live from Clara Frames
+                  <span className="block text-xs text-zinc-500">Shows the broadcast of Clara Frames Studio, no YouTube needed.</span>
+                </span>
+              </label>
+              {!draft.live_input && <div className="mt-2 space-y-2">
                 <Input
                   value={draft.embed_code}
                   onChange={(e) => setDraft({ ...draft, embed_code: e.target.value, uploaded_url: '', uploaded_key: '' })}
@@ -493,7 +518,7 @@ export default function VideoEndpointsPage() {
                     />
                   </label>
                 )}
-              </div>
+              </div>}
             </div>
 
             <div>
@@ -529,6 +554,8 @@ export default function VideoEndpointsPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <VideoLinkDialog open={linkOpen} onClose={() => setLinkOpen(false)} headers={headers} />
 
       {/* Preview dialog */}
       <Dialog open={!!previewItem} onOpenChange={(o) => !o && setPreviewItem(null)}>

@@ -19,10 +19,11 @@ class VideoEndpointCreate(BaseModel):
     name: str
     description: Optional[str] = ""
     type: VideoType = "show"
-    # Embed source — exactly one of (embed_code, uploaded_url) is required
+    # Source — one of (embed_code, uploaded_url, live_input) is required
     embed_code: Optional[str] = None      # YouTube/Vimeo URL or raw <iframe>
     uploaded_url: Optional[str] = None    # S3 URL for ad files (set by /upload)
     uploaded_key: Optional[str] = None    # S3 key (for delete cleanup)
+    live_input: bool = False              # Shows the broadcast of Clara Frames Studio, needs no other source
     poster_url: Optional[str] = None      # Override thumbnail (else auto)
     tags: Optional[list[str]] = None
 
@@ -36,6 +37,7 @@ class VideoEndpointUpdate(BaseModel):
     uploaded_key: Optional[str] = None
     poster_url: Optional[str] = None
     tags: Optional[list[str]] = None
+    live_input: Optional[bool] = None
 
 
 class VideoEndpointResponse(BaseModel):
@@ -47,8 +49,10 @@ class VideoEndpointResponse(BaseModel):
     embed_code: Optional[str] = None
     uploaded_url: Optional[str] = None
     uploaded_key: Optional[str] = None
+    live_input: Optional[bool] = False
     # Derived (computed on read)
-    platform: Optional[str] = None        # "youtube" | "vimeo" | "twitch" | "dailymotion" | "iframe" | "upload"
+    is_live: bool = False                 # Clara Frames Studio is broadcasting to it now
+    platform: Optional[str] = None        # "live" | "youtube" | "vimeo" | "twitch" | "dailymotion" | "iframe" | "upload"
     embed_html: Optional[str] = None      # Ready-to-paste <iframe>
     thumbnail_url: Optional[str] = None   # Auto-detected or poster override
     poster_url: Optional[str] = None
