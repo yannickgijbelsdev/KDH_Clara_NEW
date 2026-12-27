@@ -21,6 +21,7 @@ from models.content import (
 from services.auth import get_current_user, require_editor_or_admin, require_admin
 from services.helpers import get_content_with_publish_statuses
 from services.audit import log_action, get_client_ip
+from services import video_preview
 from services.s3_storage import upload_file_to_s3, delete_file_from_s3, is_s3_configured
 from services.main_site_context import get_main_site_id_from_header, get_effective_role
 from services.permissions import get_user_permissions
@@ -1453,14 +1454,15 @@ async def upload_featured_video(
     key = f"content/{scope}/{content_id}_video_{uuid.uuid4().hex[:8]}{VIDEO_TYPES[ctype]}"
     result = await upload_file_to_s3(data, key, ctype, main_site_id=main_site_id)
     old = content.get("featured_video") or {}
-    if old.get("file_storage_key"):
+    for old_key in filter(None, (old.get("file_storage_key"), old.get("still_storage_key"))):
         try:
-            await delete_file_from_s3(old["file_storage_key"])
+            await delete_file_from_s3(old_key)
         except Exception:
             pass
     video = {"url": result["url"], "file_storage_key": key, "file_name": file.filename, "mime_type": ctype, "size": len(data)}
     await db.content_items.update_one({"id": content_id}, {"$set": {"featured_video": video,
                                                                     "updated_at": datetime.now(timezone.utc).isoformat()}})
+    video_preview.schedule(content_id, video)
     return {"featured_video": video}
 
 
@@ -1475,8 +1477,8 @@ async def delete_featured_video(content_id: str, request: Request, current_user:
     content = await db.content_items.find_one(query, {"_id": 0, "id": 1, "featured_video": 1})
     if not content:
         raise HTTPException(status_code=404, detail="Content item not found")
-    key = (content.get("featured_video") or {}).get("file_storage_key")
-    if key:
+    video = content.get("featured_video") or {}
+    for key in filter(None, (video.get("file_storage_key"), video.get("still_storage_key"))):
         try:
             await delete_file_from_s3(key)
         except Exception:
