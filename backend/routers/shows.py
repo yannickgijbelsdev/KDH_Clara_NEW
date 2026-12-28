@@ -2662,6 +2662,12 @@ async def update_show_members(
     current_user: dict = Depends(get_current_user),
 ):
     """Update the editorial members of a show."""
+    show = await db.shows.find_one({"id": show_id}, {"_id": 0, "members": 1, "main_site_id": 1}) or {}
+    if show.get("main_site_id"):
+        # Only colleagues of this site can be added: the answer holds names and addresses.
+        rows = await db.main_site_users.find({"main_site_id": show["main_site_id"], "user_id": {"$in": body.member_ids}}, {"_id": 0, "user_id": 1}).to_list(1000)
+        known = {r["user_id"] for r in rows} | set(show.get("members") or []) | {current_user["id"]}
+        body.member_ids = [i for i in body.member_ids if i in known]
     await db.shows.update_one(
         {"id": show_id},
         {"$set": {"members": body.member_ids, "updated_at": datetime.now(timezone.utc).isoformat()}}
