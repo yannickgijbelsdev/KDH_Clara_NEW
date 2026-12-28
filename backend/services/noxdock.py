@@ -133,6 +133,55 @@ def read_login(token: str) -> dict:
     return claims
 
 
+# ── Koodh Support staff and network admins only come in through Noxdock (VPN, 2FA and clocked in) ───
+# Closed from the first time one of them came in that way, so nobody is locked out before it works. It then stays
+# closed. Emergency (Noxdock gone): take NOXDOCK_SECRET out of Clara's environment.
+VIA_NOXDOCK = "noxdock_login"
+STAFF_FLAGS = ("is_network_admin", "is_system_admin", "is_primary_network_admin", "is_support_staff", "noxdock_linked")
+THROUGH_NOXDOCK = "Network admins and Koodh Support sign in through Noxdock, on the Koodh VPN"
+_closed = {"at": 0.0, "value": False}
+CLOSED_CHECK_SECONDS = 30
+
+
+def is_staff(user: Optional[dict]) -> bool:
+    """Rights on the whole platform, or linked to a Noxdock colleague. Admins of a site are not."""
+    return any((user or {}).get(f) for f in STAFF_FLAGS)
+
+
+async def closed() -> bool:
+    """Is every other way in closed for staff? Once closed it is remembered; before that it is looked up every 30 s."""
+    if not enabled():
+        return False
+    if not _closed["value"] and time.time() - _closed["at"] > CLOSED_CHECK_SECONDS:
+        from database import db
+        _closed.update(at=time.time(), value=bool(await db.settings.find_one({"_id": "noxdock_signin", "closed_at": {"$ne": None}}, {"_id": 1})))
+    return _closed["value"]
+
+
+async def close_other_ways(user: dict) -> None:
+    from datetime import datetime, timezone
+    from database import db
+    # a colleague with only a site of their own proves nothing for the network admins
+    if any(user.get(f) for f in STAFF_FLAGS if f != "noxdock_linked") and not await closed():
+        await db.settings.update_one({"_id": "noxdock_signin"}, {"$set": {"closed_at": datetime.now(timezone.utc).isoformat(), "by": user["id"]}}, upsert=True)
+        _closed.update(at=time.time(), value=True)
+
+
+async def session_allowed(session: dict, *people) -> bool:
+    """people: the account the session belongs to and, when switched to somebody else, that person too.
+    Staff rights, own or borrowed, need a session that came from Noxdock and whose owner is still linked there."""
+    if not any(is_staff(p) for p in people) or not await closed():
+        return True
+    return session.get("auth_method") == VIA_NOXDOCK and bool((people[0] or {}).get("noxdock_linked"))
+
+
+def safe_next(path) -> str:
+    """The page they were on their way to in Clara; anything that could lead elsewhere becomes the start page."""
+    import re
+    path = str(path or "")
+    return path if len(path) <= 600 and re.match(r"^/(?![/\\])[^\s\\]*$", path) else "/"
+
+
 async def grant_active(grant_id: str, force: bool = False) -> bool:
     """Is this support grant still valid in Noxdock? Asked at most once a minute per grant."""
     now = time.time()

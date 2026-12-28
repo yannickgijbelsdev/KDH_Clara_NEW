@@ -3,6 +3,7 @@ import { createContext, useContext, useState, useEffect, useCallback, useRef } f
 import axios from 'axios';
 import { extractAndCleanExchangeToken, redeemExchangeToken } from '../services/subdomainAuth';
 import { getAuthToken, setAuthToken } from '../lib/authToken';
+import { signedIn, signedOut } from '../components/NoxdockSignIn';
 
 const AuthContext = createContext(null);
 
@@ -82,6 +83,7 @@ export const AuthProvider = ({ children }) => {
       }
       setConnectionError(false);
       setUser(response.data);
+      signedIn();
       const impersonatingData = localStorage.getItem('impersonating');
       if (impersonatingData) setImpersonating(JSON.parse(impersonatingData));
     } catch (error) {
@@ -98,6 +100,7 @@ export const AuthProvider = ({ children }) => {
   };
 
   const logout = useCallback((reason) => {
+    signedOut();
     const currentToken = getAuthToken();
     // End the server-side session and clear the HttpOnly cookie (audited as Logout)
     axios.post(`${API}/auth/logout`, {}, {

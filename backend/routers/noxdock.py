@@ -2,6 +2,8 @@
 
 * /api/noxdock/status        — is Koodh Support via Noxdock on, and the widget address
 * /api/noxdock/widget-token  — a short-lived token for the chat/call widget (iframe)
+* /api/noxdock/start         — where staff sign in (public; the sign-in page sends them there)
+* /api/noxdock/login         — and where they come back, signed in on their own account
 * /api/noxdock/files/{id}    — attachments of your own Noxdock tickets (proxied)
 * /api/noxdock/sso           — a Koodh Support agent arrives from a Noxdock ticket: a separate
                                "<name> (Koodh Support)" account, admin on that one site only,
@@ -42,6 +44,13 @@ async def status(current_user: dict = Depends(get_current_user)):
     url, _ = NX.config()
     return {"enabled": NX.enabled(), "widget_url": f"{url}/widget" if NX.enabled() else None,
             "linked": bool(NX.enabled() and current_user.get("noxdock_linked"))}
+
+
+@noxdock_router.get("/start")
+async def start():
+    """For the sign-in page, before anybody is signed in: the page in Noxdock where staff sign in for Clara."""
+    url, _ = NX.config()
+    return {"enabled": NX.enabled(), "url": f"{url}/open/clara" if NX.enabled() else None}
 
 
 @noxdock_router.get("/queue")
@@ -142,7 +151,7 @@ async def sso(token: str, request: Request):
 
 @noxdock_router.get("/login")
 async def login_from_noxdock(token: str, request: Request):
-    """Sign in on your own Clara account with your Noxdock login (Noxdock's app menu). Only for Clara accounts that a
+    """Sign in on your own Clara account with your Noxdock login (Noxdock's app menu, or sent there by Clara's sign-in page). Only for Clara accounts that a
     Noxdock colleague is linked to (noxdock_linked), never support accounts or blocked ones; each link works once."""
     import re as _re
     from pymongo.errors import DuplicateKeyError
@@ -161,16 +170,46 @@ async def login_from_noxdock(token: str, request: Request):
     if not user or user.get("is_blocked") or user.get("is_active") is False:
         raise HTTPException(status_code=403, detail="Your Noxdock account isn't linked to an active Clara account")
     team_id = user.get("team_id") or ((await db.teams.find_one({}, {"_id": 0, "id": 1})) or {}).get("id", "")
-    session = await create_session(request, user, team_id, "noxdock_login")
+    session = await create_session(request, user, team_id, NX.VIA_NOXDOCK)
+    await NX.close_other_ways(user)
     from services.audit import log_action
     try:
         await log_action(action="Signed in with Noxdock", category="auth", user_id=user["id"], user_name=user.get("name", ""),
                          user_email=user.get("email", ""), team_id=team_id, details={"staff": claims.get("sub")})
     except Exception:  # noqa: BLE001
         pass
-    resp = RedirectResponse(url="/", status_code=303)
+    resp = RedirectResponse(url=NX.safe_next(claims.get("next")), status_code=303)
     set_session_cookie(resp, session)
+    remember_staff_browser(resp, request)
     return resp
+
+
+def remember_staff_browser(resp: Response, request: Request) -> None:
+    """Not a secret and no right to anything: it only tells the sign-in pages of all Koodh apps that a colleague
+    uses this browser, so they go to Noxdock by themselves."""
+    host = (request.headers.get("x-forwarded-host") or request.url.hostname or "").split(",")[0].strip().split(":")[0].lower()
+    if host.endswith(".koodh.com"):
+        resp.set_cookie("koodh_staff", "1", max_age=180 * 86400, domain=".koodh.com", secure=True, samesite="lax", path="/")
+
+
+async def unlink(user_id: str) -> None:
+    """No longer a Noxdock colleague's account: sessions made with a Noxdock sign-in end as well."""
+    await db.users.update_one({"id": user_id}, {"$unset": {"noxdock_linked": ""}, "$set": {"dev_mode_access": False}})
+    await db.sessions.update_many({"user_id": user_id, "auth_method": NX.VIA_NOXDOCK, "active": True},
+                                  {"$set": {"active": False, "ended_at": datetime.now(timezone.utc).isoformat(), "end_reason": "No longer linked in Noxdock"}})
+
+
+async def staff_accounts(emails) -> list:
+    """Which of these colleagues have a network admin or Koodh Support account here with the same address."""
+    import re as _re
+    out = []
+    for email in {str(e).strip().lower() for e in (emails if isinstance(emails, list) else [])[:200]}:
+        if "@" in email and len(email) <= 254:
+            u = await db.users.find_one({"email": {"$regex": f"^{_re.escape(email)}$", "$options": "i"}, "is_noxdock_support": {"$ne": True},
+                                         "is_blocked": {"$ne": True}}, {"_id": 0, **{f: 1 for f in NX.STAFF_FLAGS}})
+            if NX.is_staff(u):
+                out.append(email)
+    return sorted(out)
 
 
 async def end_if_revoked(session: dict, user: dict) -> bool:
@@ -245,7 +284,7 @@ async def sync_from_noxdock(request: Request):
             skipped.append(email)
             continue
         if not row.get("linked"):
-            await db.users.update_one({"id": user["id"]}, {"$unset": {"noxdock_linked": ""}, "$set": {"dev_mode_access": False}})
+            await unlink(user["id"])
             continue
         seen.add(user["id"])
         # dev mode stays for network admins only, as it always was in Clara
@@ -264,8 +303,8 @@ async def sync_from_noxdock(request: Request):
     if data.get("full"):
         # linked before, not in the list anymore: no longer linked
         async for u in db.users.find({"noxdock_linked": True, "id": {"$nin": list(seen)}}, {"_id": 0, "id": 1}):
-            await db.users.update_one({"id": u["id"]}, {"$unset": {"noxdock_linked": ""}, "$set": {"dev_mode_access": False}})
-    return {"ok": True, "applied": applied, "unknown": skipped[:20]}
+            await unlink(u["id"])
+    return {"ok": True, "applied": applied, "unknown": skipped[:20], "found": await staff_accounts(data.get("lookup"))}
 
 
 def photo_later(user_id: str, email: str, digest):

@@ -10,6 +10,7 @@ import { toast } from 'sonner';
 import { Loader2 } from 'lucide-react';
 import { getRedirectParam, createExchangeToken, buildAppRedirectUrl, fetchSubdomainConfig } from '../services/subdomainAuth';
 import { getAuthToken } from '../lib/authToken';
+import NoxdockSignIn from '../components/NoxdockSignIn';
 
 const API = process.env.REACT_APP_BACKEND_URL;
 
@@ -232,6 +233,7 @@ const LoginPage = () => {
                       {isLoading ? <><Loader2 className="w-4 h-4 animate-spin" />Signing in…</> : 'Sign in'}
                     </Button>
                   </form>
+                  <NoxdockSignIn api={`${API}/api`} who="Network admin or Koodh Support?" />
                 </motion.div>
               )}
 

@@ -272,3 +272,151 @@ def test_staff_password_sign_in_closed_once_linked(client, db, nx, monkeypatch):
     monkeypatch.delenv("NOXDOCK_SECRET")                          # without the Noxdock link nothing is closed
     r = client.post("/api/auth/login", json={"email": "lien@koodh.com", "password": "Sterk-Wachtwoord-1"}, headers=h)
     assert not (r.status_code == 403 and "Noxdock" in r.text)
+
+
+# ── network admins and Koodh Support only through Noxdock ─────────────────
+@pytest.fixture
+def staff(client, db, nx):
+    """Sign somebody in from Noxdock; every test starts with the other ways still open."""
+    import uuid as _u
+    NX._closed.update(at=0.0, value=False)
+
+    def sign_in(email, **claims):
+        now = int(time.time())
+        t = jwt.encode({"aud": "noxdock-login", "iss": "noxdock", "email": email, "sub": "s1", "jti": _u.uuid4().hex, "iat": now, "exp": now + 60, **claims},
+                       SECRET, algorithm="HS256")
+        r = client.get("/api/noxdock/login", params={"token": t}, follow_redirects=False)
+        sid = None
+        if r.status_code == 303:
+            u = asyncio.run(db.users.find_one({"email": email}))
+            s = asyncio.run(db.sessions.find({"user_id": u["id"], "auth_method": "noxdock_login"}).sort("started_at", -1).to_list(1))[0]
+            sid = create_token(u["id"], session_id=s["id"])[0]
+        return r, sid
+    yield sign_in
+    NX._closed.update(at=0.0, value=False)
+
+
+def _link(db, email, on=True):
+    asyncio.run(db.users.update_one({"email": email}, {"$set": {"noxdock_linked": True}} if on else {"$unset": {"noxdock_linked": ""}}))
+
+
+def test_every_other_way_closes_after_the_first_noxdock_sign_in(client, db, tokens, staff):
+    from services.auth import hash_password
+    x = {"X-Requested-With": "XMLHttpRequest"}
+    asyncio.run(db.users.update_many({"email": {"$in": ["net-admin@example.test", "admin-a@example.test"]}},
+                                     {"$set": {"password_hash": hash_password("Sterk-Wachtwoord-1")}}))
+    old = auth(tokens["network_admin"], SITE_A)
+    assert client.get("/api/auth/me", headers=old).status_code == 200                  # nothing closed before it works
+    # a colleague who only has a site closes nothing for the network admins
+    _link(db, "admin-a@example.test")
+    assert staff("admin-a@example.test")[0].status_code == 303
+    assert client.get("/api/auth/me", headers=old).status_code == 200
+    _link(db, "admin-a@example.test", on=False)
+
+    _link(db, "net-admin@example.test")
+    r, tok = staff("net-admin@example.test")
+    assert r.status_code == 303 and client.get("/api/auth/me", headers=auth(tok)).status_code == 200
+    # the password session of before is over, and the password no longer works
+    assert client.get("/api/auth/me", headers=old).status_code == 401
+    _link(db, "net-admin@example.test", on=False)
+    r = client.post("/api/auth/login", json={"email": "net-admin@example.test", "password": "Sterk-Wachtwoord-1"}, headers=x)
+    assert r.status_code == 403 and "Noxdock" in r.json()["detail"] and "linked" in r.json()["detail"]
+    assert client.get("/api/auth/me", headers=auth(tok)).status_code == 401            # not linked anymore: out
+    # admins of one site keep their own password and session
+    assert client.get("/api/auth/me", headers=auth(tokens["admin_a"], SITE_A)).status_code == 200
+    r = client.post("/api/auth/login", json={"email": "admin-a@example.test", "password": "Sterk-Wachtwoord-1"}, headers=x)
+    assert r.status_code == 200 and r.json()["requires_2fa"] is True
+
+
+def test_support_staff_without_network_rights_are_closed_too(client, db, tokens, staff):
+    asyncio.run(db.settings.insert_one({"_id": "noxdock_signin", "closed_at": "2026-12-28T00:00:00+00:00"}))
+    h = auth(tokens["editor_a"], SITE_A)
+    assert client.get("/api/auth/me", headers=h).status_code == 200
+    asyncio.run(db.users.update_one({"id": "editor-a"}, {"$set": {"is_support_staff": True}}))
+    assert client.get("/api/auth/me", headers=h).status_code == 401
+
+
+def test_a_refresh_and_an_exchange_token_open_no_side_door(client, db, tokens, staff):
+    from services.security import session_cookies as SC
+    x = {"X-Requested-With": "XMLHttpRequest"}
+    made = client.post("/api/auth/exchange-token/create", json={}, headers=auth(tokens["network_admin"])).json()["exchange_token"]   # made with a password session
+    _link(db, "net-admin@example.test")
+    r, tok = staff("net-admin@example.test")
+    red = client.post("/api/auth/exchange-token/redeem", json={"exchange_token": made}, headers=x)
+    if red.status_code == 200:
+        assert client.get("/api/auth/me", headers=auth(red.json()["token"])).status_code == 401
+    # from a Noxdock session it stays a Noxdock session
+    made = client.post("/api/auth/exchange-token/create", json={}, headers=auth(tok)).json()["exchange_token"]
+    red = client.post("/api/auth/exchange-token/redeem", json={"exchange_token": made}, headers=x).json()
+    assert client.get("/api/auth/me", headers=auth(red["token"])).status_code == 200
+    # the cookie of an old password session gives no new access token and ends that session
+    pw = asyncio.run(db.sessions.find_one({"user_id": "net-admin", "auth_method": {"$nin": ["noxdock_login"]}, "active": True}))
+    import jwt as _j
+    from database import JWT_ALGORITHM, JWT_SECRET
+    for s, want in ((pw, 401), (asyncio.run(db.sessions.find_one({"user_id": "net-admin", "auth_method": "noxdock_login"})), 200)):
+        exp = time.time() + 3600
+        asyncio.run(db.sessions.update_one({"id": s["id"]}, {"$set": {"last_active": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat()}}))
+        c = _j.encode({"type": "refresh", "session_id": s["id"], "user_id": "net-admin", "exp": exp}, JWT_SECRET, algorithm=JWT_ALGORITHM)
+        r = client.post("/api/auth/refresh", headers={**x, "Cookie": f"{SC.COOKIE_NAME}={c}"})
+        assert r.status_code == want, r.text
+    assert asyncio.run(db.sessions.find_one({"id": pw["id"]}))["active"] is False
+
+
+def test_a_site_admin_cannot_borrow_network_rights(client, db, tokens, staff):
+    """Switching to another user from a password session gives no network rights either."""
+    asyncio.run(db.settings.insert_one({"_id": "noxdock_signin", "closed_at": "2026-12-28T00:00:00+00:00"}))
+    s = asyncio.run(db.sessions.find_one({"user_id": "admin-a", "active": True}))
+    borrowed, _ = create_token("net-admin", session_id=s["id"], impersonated_by="admin-a")
+    assert client.get("/api/auth/me", headers=auth(borrowed)).status_code == 401
+    other, _ = create_token("editor-a", session_id=s["id"], impersonated_by="admin-a")
+    assert client.get("/api/auth/me", headers=auth(other, SITE_A)).status_code == 200
+
+
+def test_ai_connector_of_staff_needs_a_noxdock_colleague(client, db, tokens, staff):
+    from routers import mcp
+    asyncio.run(db.mcp_tokens.insert_one({"id": "m1", "user_id": "net-admin", "token_hash": mcp._hash("clr_x"), "expires_at": "2099-01-01T00:00:00+00:00"}))
+    assert asyncio.run(mcp._user_for_token("clr_x"))["id"] == "net-admin"
+    asyncio.run(db.settings.insert_one({"_id": "noxdock_signin", "closed_at": "2026-12-28T00:00:00+00:00"}))
+    NX._closed.update(at=0.0, value=False)
+    assert asyncio.run(mcp._user_for_token("clr_x")) is None
+    _link(db, "net-admin@example.test")
+    assert asyncio.run(mcp._user_for_token("clr_x"))["id"] == "net-admin"
+
+
+def test_no_second_factor_or_new_password_asked_after_noxdock(client, db, staff):
+    asyncio.run(db.users.update_one({"id": "net-admin"}, {"$set": {"noxdock_linked": True, "totp_enabled": False, "force_password_change": True}}))
+    _, tok = staff("net-admin@example.test")
+    me = client.get("/api/auth/me", headers=auth(tok))
+    assert me.status_code == 200 and me.json()["force_2fa"] is False and me.json()["force_password_change"] is False
+    assert client.get("/api/inbox/status", headers=auth(tok, SITE_A)).status_code == 200
+
+
+def test_start_page_and_the_way_back(client, db, staff, monkeypatch):
+    assert client.get("/api/noxdock/start").json() == {"enabled": True, "url": "https://noxdock.test/open/clara"}
+    _link(db, "net-admin@example.test")
+    assert staff("net-admin@example.test", next="/network?tab=sites")[0].headers["location"] == "/network?tab=sites"
+    for bad in ("https://evil.test", "//evil.test", "/\\evil.test", "javascript:alert(1)", "/x\r\nSet-Cookie: a=b", 7):
+        assert staff("net-admin@example.test", next=bad)[0].headers["location"] == "/"
+    monkeypatch.delenv("NOXDOCK_SECRET")
+    assert client.get("/api/noxdock/start").json() == {"enabled": False, "url": None}
+
+
+def test_the_browser_of_a_colleague_is_remembered_for_all_koodh_apps(client, db, staff):
+    _link(db, "net-admin@example.test")
+    now = int(time.time())
+    t = jwt.encode({"aud": "noxdock-login", "iss": "noxdock", "email": "net-admin@example.test", "jti": "mark", "iat": now, "exp": now + 60}, SECRET, algorithm="HS256")
+    r = client.get("/api/noxdock/login", params={"token": t}, headers={"X-Forwarded-Host": "clr.koodh.com"}, follow_redirects=False)
+    c = [v for v in r.headers.get_list("set-cookie") if v.startswith("koodh_staff=")]
+    assert len(c) == 1 and "Domain=.koodh.com" in c[0] and "Secure" in c[0]
+    assert not [v for v in staff("net-admin@example.test")[0].headers.get_list("set-cookie") if v.startswith("koodh_staff=")]
+
+
+def test_noxdock_finds_only_staff_accounts_with_the_same_address(client, db, tokens, staff):
+    r = _from_noxdock(client, {"full": True, "staff": [], "lookup": ["NET-admin@example.test", "admin-a@example.test", "nobody@example.test", 3]})
+    assert r.json()["found"] == ["net-admin@example.test"]
+    # taken away in Noxdock: the session made there ends as well
+    _link(db, "admin-a@example.test")
+    _, tok = staff("admin-a@example.test")
+    assert client.get("/api/auth/me", headers=auth(tok, SITE_A)).status_code == 200
+    _from_noxdock(client, {"full": True, "staff": []})
+    assert client.get("/api/auth/me", headers=auth(tok, SITE_A)).status_code == 401
