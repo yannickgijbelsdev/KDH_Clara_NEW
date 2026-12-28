@@ -9,6 +9,7 @@ from argon2 import PasswordHasher
 from argon2.exceptions import VerificationError, InvalidHashError
 
 from database import db, JWT_SECRET, JWT_ALGORITHM, JWT_EXPIRATION_HOURS
+from services import noxdock
 
 security = HTTPBearer(auto_error=False)
 
@@ -123,7 +124,7 @@ async def resolve_access_token(token: str) -> dict:
         raise HTTPException(status_code=401, detail="User not found")
     if user.get('is_blocked'):
         raise HTTPException(status_code=403, detail="Account is blocked. Contact your administrator.")
-    session = await db.sessions.find_one({"id": payload['session_id']}, {"_id": 0, "active": 1, "expires_at": 1, "noxdock_grant": 1})
+    session = await db.sessions.find_one({"id": payload['session_id']}, {"_id": 0, "active": 1, "expires_at": 1, "noxdock_grant": 1, "auth_method": 1})
     if not session or not session.get("active", True) or session.get("expires_at", "") < datetime.now(timezone.utc).isoformat():
         raise HTTPException(status_code=401, detail="Session expired or terminated")
     if session.get("noxdock_grant"):
@@ -137,15 +138,20 @@ async def resolve_access_token(token: str) -> dict:
     # as falsy in Python which previously triggered a false 401 and bounced the
     # frontend back to /login right after switch-user.
     impersonated_by = payload.get('impersonated_by')
+    admin_user = None
     if impersonated_by:
         admin_user = await db.users.find_one(
             {"id": impersonated_by},
-            {"_id": 0, "id": 1, "is_blocked": 1},
+            {"_id": 0, "id": 1, "is_blocked": 1, **{f: 1 for f in noxdock.STAFF_FLAGS}},
         )
         if admin_user is None or admin_user.get('is_blocked'):
             raise HTTPException(status_code=401, detail="Impersonation session expired")
+    if not session.get("noxdock_grant") and not await noxdock.session_allowed(session, *([admin_user, user] if admin_user else [user])):
+        raise HTTPException(status_code=401, detail=noxdock.THROUGH_NOXDOCK)
+    via_noxdock = session.get("auth_method") == noxdock.VIA_NOXDOCK
     user['totp_enabled'] = bool(user.get('totp_enabled') and user.get('totp_secret'))
-    user['_impersonated'] = bool(impersonated_by) or bool(session.get("noxdock_grant"))  # 2FA was done in Noxdock
+    user['_impersonated'] = bool(impersonated_by) or bool(session.get("noxdock_grant")) or via_noxdock  # 2FA was done in Noxdock
+    user['via_noxdock'] = via_noxdock
     for field in SENSITIVE_USER_FIELDS:
         user.pop(field, None)
     # Ensure is_network_admin field exists (defaults to False)

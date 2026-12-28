@@ -182,16 +182,30 @@ else{set('d',''+d);set('h',pad(h));set('m',pad(m));set('s',pad(x))}setTimeout(st
 step()})();"""
 
 
+# Phones refuse to autoplay a <video> in battery saver / iOS Low Power Mode, and
+# Safari then draws a play button on it that CSS can't remove. Animated pictures
+# do keep moving there, so a refused video is swapped for its WebP copy
+# (services/video_preview.py), or for the plain photo while there is none.
+_VIDEO_JS = """(function(){var v=document.querySelector('video.photo');if(!v)return;
+function swap(){if(!v)return;var src=v.dataset.still||v.getAttribute('poster');
+if(src){var i=new Image();i.className='photo';i.alt='';i.src=src;v.parentNode.insertBefore(i,v)}
+v.parentNode.removeChild(v);v=null}
+v.muted=true;v.addEventListener('error',swap);
+var p=v.play();if(p&&p.catch)p.catch(function(e){if(e&&e.name!=='AbortError')swap()})})();"""
+
+
 def render(anim: Optional[dict], image_url: Optional[str], *, video_url: Optional[str] = None,
-           nonce: Optional[str] = None, labels: Optional[dict] = None) -> tuple:
+           video_still_url: Optional[str] = None, nonce: Optional[str] = None, labels: Optional[dict] = None) -> tuple:
     """(html page, nonce). The page fills its frame; give it a 16:9 box.
-    With a video (featured MP4) it loops, silent, in place of the photo."""
+    With a video (featured MP4) it loops, silent, in place of the photo;
+    ``video_still_url`` is its animated picture for phones that won't autoplay."""
     nonce = nonce or secrets.token_urlsafe(12)
     labels = {"d": "dagen", "h": "uur", "m": "min", "s": "sec", **(labels or {})}
     esc = html_lib.escape
     if video_url:
         poster = f' poster="{esc(image_url, quote=True)}"' if image_url else ""
-        photo = (f'<video class="photo" src="{esc(video_url, quote=True)}"{poster} autoplay muted loop playsinline '
+        still = f' data-still="{esc(video_still_url, quote=True)}"' if video_still_url else ""
+        photo = (f'<video class="photo" src="{esc(video_url, quote=True)}"{poster}{still} autoplay muted loop playsinline '
                  f'disablepictureinpicture></video>')
     else:
         photo = f'<img class="photo" src="{esc(image_url, quote=True)}" alt="">' if image_url else ""
@@ -227,6 +241,8 @@ def render(anim: Optional[dict], image_url: Optional[str], *, video_url: Optiona
             body = ""
         body += f'<div class="scene-wrap">{h["html"]}</div>'
         css = h.get("css") or ""
+    if video_url:
+        script += f'<script nonce="{nonce}">{_VIDEO_JS}</script>'
     page = (
         '<!doctype html><html><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'

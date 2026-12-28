@@ -95,3 +95,42 @@ def test_animation_or_video_counts_as_cover_for_publishing():
     assert not _content_has_image({"id": "x"})
     assert _content_has_image({"id": "x", "featured_video": {"url": "https://cdn.example/a.mp4"}})
     assert _content_has_image({"id": "x", "image_animation": {"kind": "countdown"}})
+
+
+def test_refused_autoplay_falls_back_to_animated_picture(client, tokens, db, monkeypatch):
+    from services import video_preview
+    asked = []
+    monkeypatch.setattr(video_preview, "schedule", lambda cid, video: asked.append((cid, video["url"])))
+    _article(db, featured_video={"url": "https://cdn.example/loop.mp4", "mime_type": "video/mp4", "file_storage_key": "a.mp4"})
+    page = client.get("/api/news/articles/cloudflare/image")
+    assert asked == [("art-1", "https://cdn.example/loop.mp4")]
+    assert "data-still=" not in page.text
+    assert page.text.count("<script nonce=") == 1  # runs without a countdown too
+
+    asyncio.run(db.content_items.update_one({"id": "art-1"}, {"$set": {"featured_video.still_url": "https://cdn.example/s.webp"}}))
+    page = client.get("/api/news/articles/cloudflare/image")
+    assert 'data-still="https://cdn.example/s.webp"' in page.text and len(asked) == 1
+
+
+def test_animated_copy_is_made_and_stored(client, db, monkeypatch, tmp_path):
+    import shutil
+    import subprocess
+
+    import pytest
+    from services import s3_storage, video_preview
+    if not shutil.which("ffmpeg"):
+        pytest.skip("needs ffmpeg")
+    src = tmp_path / "loop.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=d=1:s=320x180", str(src)], check=True)
+    stored = {}
+
+    def upload(path, key, ctype):
+        stored[key] = open(path, "rb").read()
+        return f"https://cdn.example/{key}"
+    monkeypatch.setattr(s3_storage, "upload_local_file_to_s3", upload)
+    video = {"url": str(src), "file_storage_key": "content/x_video_1.mp4"}
+    _article(db, featured_video=video)
+    asyncio.run(video_preview._make("art-1", video))
+    assert stored["content/x_video_1_still.webp"][8:12] == b"WEBP" and b"ANIM" in stored["content/x_video_1_still.webp"][:64]
+    item = asyncio.run(db.content_items.find_one({"id": "art-1"}))
+    assert item["featured_video"]["still_url"] == "https://cdn.example/content/x_video_1_still.webp"

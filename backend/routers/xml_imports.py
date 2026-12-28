@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Query, 
 from pydantic import BaseModel
 from database import db, ROOT_DIR
 from services.auth import get_current_user
+from services.site_scope import can_open_site
 from services.main_site_context import get_main_site_id_from_header
 from services.s3_storage import upload_file_to_s3, delete_file_from_s3, get_file_from_s3, is_s3_configured
 from fastapi.responses import Response
@@ -140,7 +141,8 @@ async def _import_for(import_id: str, current_user: dict) -> dict:
 @xml_imports_router.post("/api-keys")
 async def create_api_key(body: ApiKeyCreate, current_user: dict = Depends(get_current_user)):
     """Create a new API key for a main site (agent authentication)."""
-    await _require_site(current_user, body.main_site_id)
+    if not await can_open_site(current_user, body.main_site_id, need_admin=True):
+        raise HTTPException(status_code=403, detail="Only an admin of this site can make a key")
     # Generate a secure random key
     raw_key = f"clara_{secrets.token_urlsafe(32)}"
     key_hash = hashlib.sha256(raw_key.encode()).hexdigest()

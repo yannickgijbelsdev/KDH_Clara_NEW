@@ -72,5 +72,5 @@ def test_mail_to_a_connected_person_goes_through_their_mailbox(client, db, monke
 
 
 def test_status_needs_a_site_you_can_open(client, tokens):
-    assert client.get("/api/notifications/my-graph/status", headers=auth(tokens["editor_a"])).status_code == 400
+    assert client.get("/api/notifications/my-graph/status", headers=auth(tokens["editor_a"])).status_code == 200   # their only site
     assert client.get("/api/notifications/my-graph/status", headers=auth(tokens["editor_a"], SITE_B)).status_code == 403

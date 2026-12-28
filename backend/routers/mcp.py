@@ -241,6 +241,11 @@ async def _token_and_user(token: str):
     user = await db.users.find_one({"id": doc["user_id"]}, {"_id": 0, "password_hash": 0})
     if not user or user.get("is_blocked"):
         return None
+    # An AI connector can't be on the VPN. One of a network admin or Koodh Support works while a Noxdock colleague
+    # stands behind the account; making one takes a session from Noxdock.
+    from services import noxdock
+    if noxdock.is_staff(user) and not user.get("noxdock_linked") and await noxdock.closed():
+        return None
     await db.mcp_tokens.update_one(
         {"id": doc["id"]}, {"$set": {"last_used_at": datetime.now(timezone.utc).isoformat()}}
     )

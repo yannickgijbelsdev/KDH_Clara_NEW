@@ -717,6 +717,7 @@ def _image_animation(item: dict):
 async def article_animated_image(article_id: str):
     """The article's featured image with its countdown / HTML scene, as a page
     to show in an iframe (16:9). Published articles only."""
+    from services import video_preview
     from services.image_animation import csp, render
     item = await db.content_items.find_one(
         {"$or": [{"id": article_id}, {"slug": article_id}], **PUBLIC_BASE_QUERY},
@@ -726,8 +727,11 @@ async def article_animated_image(article_id: str):
     )
     if not item:
         raise HTTPException(status_code=404, detail="Article not found")
+    video = item.get("featured_video") or {}
+    if video.get("url") and not video.get("still_url"):
+        video_preview.schedule(item["id"], video)  # videos from before this existed
     page, nonce = render(item.get("image_animation"), _build_image_url(item),
-                         video_url=(item.get("featured_video") or {}).get("url"))
+                         video_url=video.get("url"), video_still_url=video.get("still_url"))
     return HTMLResponse(page, headers={
         "Content-Security-Policy": csp(nonce),
         "Cache-Control": "public, max-age=60",

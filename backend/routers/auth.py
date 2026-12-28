@@ -33,6 +33,7 @@ from services.two_factor import (
 )
 
 from services.permissions import get_user_permissions
+from services import noxdock as NX
 from services.graph_mail import get_mail_config, mail_ready
 
 
@@ -227,9 +228,11 @@ async def login(credentials: TwoFactorLoginRequest, request: Request, response: 
     if user.get('is_noxdock_support'):
         raise HTTPException(status_code=401, detail="Invalid credentials")
     # Koodh Support staff (a Clara account linked to a Noxdock colleague) sign in through Noxdock only
-    from services import noxdock as _NX
-    if _NX.enabled() and user.get('noxdock_linked'):
-        raise HTTPException(status_code=403, detail="Koodh Support staff sign in through Noxdock — open Clara from the app menu under the Noxdock logo")
+    if NX.enabled() and (user.get('noxdock_linked') or (NX.is_staff(user) and await NX.closed())):
+        await log_action(action="Login Refused - Noxdock Only", category="auth", user_id=user['id'], user_email=user['email'],
+                         ip_address=client_ip, details={"linked": bool(user.get('noxdock_linked'))})
+        raise HTTPException(status_code=403, detail=NX.THROUGH_NOXDOCK + (
+            "" if user.get('noxdock_linked') else ". This account isn't linked to a Noxdock colleague yet (Noxdock → Koodh Support staff → Accounts)"))
 
     
     team = await db.teams.find_one({"id": user.get('team_id')}, {"_id": 0})
@@ -455,10 +458,15 @@ async def refresh_session(request: Request, response: Response):
         await end_session(session["id"], "idle_timeout")
         reject("SESSION_IDLE: you were logged out after 60 minutes of inactivity")
     user = await db.users.find_one({"id": session["user_id"]}, {"_id": 0, "id": 1, "email": 1, "is_blocked": 1,
-                                                               "is_network_admin": 1, "is_system_admin": 1})
+                                                               **{f: 1 for f in NX.STAFF_FLAGS}})
     if not user or user.get("is_blocked"):
         await end_session(session["id"], "blocked")
         reject("Session ended")
+    target = session.get("impersonating_user_id")
+    borrowed = await db.users.find_one({"id": target}, {"_id": 0, "id": 1, **{f: 1 for f in NX.STAFF_FLAGS}}) if target else None
+    if not session.get("noxdock_grant") and not await NX.session_allowed(session, user, borrowed):
+        await end_session(session["id"], "noxdock_only")
+        reject(NX.THROUGH_NOXDOCK)
     client_ip = get_client_ip(request)
     geo = await check_geo_access(client_ip, user)
     if not geo["allowed"]:
@@ -466,7 +474,6 @@ async def refresh_session(request: Request, response: Response):
         raise HTTPException(status_code=403, detail=geo_block_message(geo))
 
     await db.sessions.update_one({"id": session["id"]}, {"$set": {"last_active": now.isoformat(), "ip": client_ip}})
-    target = session.get("impersonating_user_id")
     if target:
         token, expires_at = create_token(target, session_id=session["id"], expires_minutes=ACCESS_MINUTES,
                                          impersonated_by=user["id"])
@@ -570,6 +577,7 @@ async def create_exchange_token(
         "expires_at": (datetime.now(timezone.utc) + timedelta(seconds=30)).isoformat(),
         "used": False,
         "ip": get_client_ip(request),
+        "auth_method": NX.VIA_NOXDOCK if current_user.get("via_noxdock") else "exchange_token",   # how they really signed in
     })
     
     return {"exchange_token": exchange_token, "expires_in": 30}
@@ -618,7 +626,7 @@ async def redeem_exchange_token(data: ExchangeTokenRedeemRequest, request: Reque
     team_id = user.get("team_id", "")
     
     client_ip = get_client_ip(request)
-    session = await create_session(request, user, team_id, "exchange_token")
+    session = await create_session(request, user, team_id, doc.get("auth_method") or "exchange_token")
     set_session_cookie(response, session)
     token, expires_at = create_token(user["id"], session_id=session["id"], expires_minutes=ACCESS_MINUTES)
     
@@ -713,12 +721,13 @@ async def get_me(current_user: dict = Depends(get_current_user)):
     
     # Check if 2FA setup is enforced for this user
     force_2fa = False
-    if not current_user.get('totp_enabled', False):
+    via_noxdock = current_user.get("via_noxdock", False)   # password and 2FA are Noxdock's then
+    if not current_user.get('totp_enabled', False) and not via_noxdock:
         force_2fa = await check_user_requires_2fa(current_user)
     
     return {
         **resp.dict(),
-        "force_password_change": current_user.get('force_password_change', False),
+        "force_password_change": current_user.get('force_password_change', False) and not via_noxdock,
         "is_blocked": current_user.get('is_blocked', False),
         "force_2fa": force_2fa,
         # Koodh Support reset this person's 2FA: the setup window says so.

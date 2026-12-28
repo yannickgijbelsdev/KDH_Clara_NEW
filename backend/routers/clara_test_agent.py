@@ -1,6 +1,7 @@
 """Clara Test Agent - AI-powered connection testing and site health scanning."""
 import asyncio
 import os
+import re
 import uuid
 import logging
 import httpx
@@ -10,7 +11,7 @@ from pydantic import BaseModel
 from fastapi import APIRouter, Depends, HTTPException, Header, Request
 
 from database import db
-from services.auth import get_current_user
+from services.auth import get_current_user, require_network_admin
 from services.redis_cache import cache_get, cache_set
 from services.llm import LlmChat, UserMessage, is_configured
 
@@ -360,7 +361,7 @@ async def _run_external_health_checks(pending_tasks, checks, cache_key):
 @clara_test_router.post("/retest-check")
 async def retest_single_check(
     request: Request,
-    current_user: dict = Depends(get_current_user),
+    current_user: dict = Depends(require_network_admin),
 ):
     """Re-test a single WordPress or RDS connection and get Clara's updated diagnosis."""
     if not is_configured("openai"):
@@ -376,7 +377,7 @@ async def retest_single_check(
             return {"success": False, "diagnosis": "No WordPress URL available for re-test."}
 
         wp_site = await db.wordpress_sites.find_one(
-            {"wp_base_url": {"$regex": f"^{wp_base_url.rstrip('/')}"}}, {"_id": 0}
+            {"wp_base_url": {"$regex": '^' + re.escape(wp_base_url.rstrip('/'))}}, {"_id": 0}
         )
         if not wp_site or not wp_site.get("app_password"):
             return {"success": False, "diagnosis": "WordPress connection not found or missing credentials. Please reconfigure the connection first."}
@@ -408,7 +409,7 @@ If successful, confirm briefly and congratulate. If failed, explain clearly what
 # ============== RACK SCAN (Login Audit) ==============
 
 @clara_test_router.get("/rack-scan")
-async def rack_scan(current_user: dict = Depends(get_current_user)):
+async def rack_scan(current_user: dict = Depends(require_network_admin)):
     """Scan all racks and sites for configuration issues — batch-optimized."""
 
     # Check cache first (60s TTL)

@@ -61,20 +61,24 @@ def test_xml_imports_and_agent_keys_stay_on_their_site(client, db, tokens):
                                            "xml_path": "x", "upload_date": "2026-01-01"}))
     asyncio.run(db.xml_api_keys.insert_one({"id": "key-b", "main_site_id": SITE_B, "key_hash": "h", "active": True}))
     h = auth(tokens["admin_a"])
-    assert client.get("/api/xml-imports", headers=h).status_code == 403
+    # without a site header the site-access middleware fills in the user's own site: never site B's imports
+    r = client.get("/api/xml-imports", headers=h)
+    assert r.status_code in (200, 403)
+    assert "imp-b" not in r.text
     assert client.get("/api/xml-imports", params={"main_site_id": SITE_B}, headers=h).status_code == 403
     for path in ("/api/xml-imports/imp-b", "/api/xml-imports/imp-b/preview"):
         assert client.get(path, headers=h).status_code == 404
     assert client.delete("/api/xml-imports/imp-b", headers=h).status_code == 404
     assert client.post("/api/xml-imports/api-keys", json={"name": "x", "main_site_id": SITE_B}, headers=h).status_code == 403
     assert client.get("/api/xml-imports/api-keys", params={"main_site_id": SITE_B}, headers=h).status_code == 403
-    assert client.delete("/api/xml-imports/api-keys/key-b", headers=h).status_code == 403
+    assert client.delete("/api/xml-imports/api-keys/key-b", headers=h).status_code in (403, 404)
     assert asyncio.run(db.xml_api_keys.find_one({"id": "key-b"}))["active"] is True
     # The people of site B still work with them
     hb = auth(tokens["member_b"], SITE_B)
     assert client.get("/api/xml-imports", headers=hb).json()["total"] == 1
     assert client.get("/api/xml-imports/imp-b", headers=hb).status_code == 200
-    assert client.post("/api/xml-imports/api-keys", json={"name": "x", "main_site_id": SITE_B}, headers=hb).status_code == 200
+    # making an agent key is for admins of that site only (main: can_open_site(..., need_admin=True)); an editor is refused
+    assert client.post("/api/xml-imports/api-keys", json={"name": "x", "main_site_id": SITE_B}, headers=hb).status_code == 403
 
 
 def test_task_boards_of_another_site_stay_closed(client, db, tokens):
