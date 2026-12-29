@@ -1,7 +1,7 @@
 /* eslint-disable */
 import { useState, useEffect, useCallback, useRef } from 'react';
 import LoadingSkeleton from '../components/shell/LoadingSkeleton';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import axios from 'axios';
 import { format, parseISO } from 'date-fns';
 import PresenterComposite from '../components/PresenterComposite';
@@ -166,6 +166,10 @@ const ShowDetailPage = () => {
   
   // Helper for context-aware navigation - uses URL param directly
   const navTo = (path) => mainSiteSlug ? `/${mainSiteSlug}${path}` : path;
+
+  // Back to where the show was opened (the Schedule passes its address along)
+  const openedFrom = useLocation().state?.from;
+  const goBack = (fallback = '/shows') => navigate(openedFrom || navTo(fallback));
   
   // Team users for presenter selection
   const [teamUsers, setTeamUsers] = useState([]);
@@ -327,7 +331,7 @@ const ShowDetailPage = () => {
       setEditData(response.data);
     } catch (error) {
       toast.error('Failed to load show');
-      navigate(navTo('/shows'));
+      goBack();
     } finally {
       setLoading(false);
     }
@@ -409,7 +413,7 @@ const ShowDetailPage = () => {
     try {
       await axios.delete(`${API}/shows/${showId}?delete_all=${deleteAll}`);
       toast.success(deleteAll ? 'All occurrences deleted' : 'Show deleted');
-      navigate(navTo('/shows'));
+      goBack();
     } catch (error) {
       toast.error('Failed to delete show');
     }
@@ -526,7 +530,7 @@ const ShowDetailPage = () => {
             variant="ghost"
             size="icon"
             data-testid="back-btn"
-            onClick={() => navigate(navTo('/shows'))}
+            onClick={() => goBack()}
             className="text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100 rounded-full flex-shrink-0"
           >
             <ArrowLeft className="w-5 h-5" />
@@ -1305,7 +1309,7 @@ const ShowDetailPage = () => {
                   const response = await axios.post(`${API}/shows/${showId}/stop-recurrence?delete_future=false`);
                   if (response.data.deleted) {
                     toast.success('Recurrence stopped.');
-                    navigate(navTo('/calendar'));
+                    goBack('/calendar');
                   } else {
                     setShow(response.data);
                     setStopRecurrenceDialogOpen(false);
@@ -1325,7 +1329,7 @@ const ShowDetailPage = () => {
                   const response = await axios.post(`${API}/shows/${showId}/stop-recurrence?delete_future=true`);
                   if (response.data.deleted) {
                     toast.success('Recurrence stopped and this show was deleted (it was a future occurrence).');
-                    navigate(navTo('/calendar'));
+                    goBack('/calendar');
                   } else {
                     setShow(response.data);
                     setStopRecurrenceDialogOpen(false);
