@@ -1,6 +1,6 @@
 /* eslint-disable */
 import { useState, useEffect, useMemo } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import axios from 'axios';
 import PresenterComposite from '../components/PresenterComposite';
 import {
@@ -15,6 +15,7 @@ import {
   startOfWeek,
   endOfWeek,
   parseISO,
+  isValid,
   isToday,
 } from 'date-fns';
 import {
@@ -42,18 +43,39 @@ const statusLabels = {
   completed: 'Completed',
 };
 
+// A day cell on a wide screen has room for this many lines
+const MAX_LINES = 5;
+
+const parseParam = (value) => {
+  const date = value ? parseISO(value) : null;
+  return date && isValid(date) ? date : null;
+};
+
 const CalendarPage = () => {
-  const [currentMonth, setCurrentMonth] = useState(new Date());
+  // Month and day live in the address, so coming back from a show (or a
+  // reload) lands on the same spot in the schedule.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [currentMonth, setCurrentMonth] = useState(() => parseParam(searchParams.get('month')) || new Date());
+  const [selectedDate, setSelectedDate] = useState(() => parseParam(searchParams.get('day')));
+  const viewQuery = `month=${format(currentMonth, 'yyyy-MM')}${selectedDate ? `&day=${format(selectedDate, 'yyyy-MM-dd')}` : ''}`;
+  useEffect(() => {
+    setSearchParams(viewQuery, { replace: true });
+  }, [viewQuery]);
   const [shows, setShows] = useState([]);
   const [stations, setStations] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [selectedDate, setSelectedDate] = useState(null);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const navigate = useNavigate();
+  const location = useLocation();
   const { mainSiteSlug } = useParams();
   
   // Helper for context-aware navigation - uses URL param directly
   const navTo = (path) => mainSiteSlug ? `/${mainSiteSlug}${path}` : path;
+
+  // The show page uses `from` to bring the user back here
+  const openShow = (id) => navigate(navTo(`/shows/${id}`), {
+    state: { from: `${location.pathname}?${viewQuery}` },
+  });
 
   // Dynamic station lookup: station code → { label, color, bgCls, textCls }
   const stationLookup = useMemo(() => {
@@ -68,6 +90,16 @@ const CalendarPage = () => {
     });
     return map;
   }, [stations]);
+
+  // Dot colour: the station when there is one, otherwise the status
+  const getMarker = (show) => {
+    const code = (show.rds_station || '').toLowerCase();
+    const cfg = stationLookup[code];
+    if (cfg) return { className: '', style: { backgroundColor: cfg.color } };
+    if (code === 'both') return { className: 'bg-violet-400' };
+    if (!code || code === 'none') return { className: statusColors[show.status] || 'bg-zinc-400' };
+    return { className: 'bg-zinc-400' };
+  };
 
   const renderStationBadge = (station) => {
     if (!station || station === 'none') return null;
@@ -174,11 +206,11 @@ const CalendarPage = () => {
   };
 
   const handlePrevMonth = () => {
-    setCurrentMonth(subMonths(currentMonth, 1));
+    setCurrentMonth((month) => subMonths(month, 1));
   };
 
   const handleNextMonth = () => {
-    setCurrentMonth(addMonths(currentMonth, 1));
+    setCurrentMonth((month) => addMonths(month, 1));
   };
 
   const handleToday = () => {
@@ -266,7 +298,7 @@ const CalendarPage = () => {
               {Array.from({ length: 35 }).map((_, i) => (
                 <div
                   key={i}
-                  className="aspect-square bg-zinc-100/70 rounded-lg animate-pulse"
+                  className="aspect-square sm:aspect-auto sm:h-20 xl:h-[154px] bg-zinc-100/70 rounded-lg animate-pulse"
                 />
               ))}
             </div>
@@ -274,26 +306,35 @@ const CalendarPage = () => {
             <div className="grid grid-cols-7 gap-1">
               {calendarDays.map((day, index) => {
                 const dayShows = getShowsForDate(day);
+                const visibleShows = dayShows.length > MAX_LINES ? dayShows.slice(0, MAX_LINES - 1) : dayShows;
                 const isCurrentMonth = isSameMonth(day, currentMonth);
                 const isSelected = selectedDate && isSameDay(day, selectedDate);
                 const dayIsToday = isToday(day);
 
                 return (
-                  <button
+                  <div
                     key={index}
-                    data-testid={`calendar-day-${format(day, 'yyyy-MM-dd')}`}
-                    onClick={() => handleDateClick(day)}
                     className={`
-                      aspect-square p-1 rounded-lg transition-all duration-200 relative
+                      aspect-square sm:aspect-auto sm:h-20 xl:h-[154px] min-w-0 p-1 xl:p-2 rounded-lg transition-colors duration-200 relative
+                      flex flex-col items-center justify-center xl:items-stretch xl:justify-start
                       ${isCurrentMonth ? 'bg-zinc-100' : 'bg-zinc-50'}
                       ${isSelected ? 'ring-2 ring-[#7380b6] bg-[#7380b6]/10' : ''}
                       ${dayIsToday && !isSelected ? 'ring-2 ring-violet-500' : ''}
                       hover:bg-zinc-200
                     `}
                   >
+                    {/* The whole cell selects the day; shows sit on top of it */}
+                    <button
+                      type="button"
+                      data-testid={`calendar-day-${format(day, 'yyyy-MM-dd')}`}
+                      aria-label={`${format(day, 'EEEE d MMMM')}, ${dayShows.length} show${dayShows.length !== 1 ? 's' : ''}`}
+                      aria-pressed={!!isSelected}
+                      onClick={() => handleDateClick(day)}
+                      className="absolute inset-0 rounded-lg"
+                    />
                     <span
                       className={`
-                        text-sm font-mono block mb-1
+                        text-sm xl:text-xs font-mono block mb-1 xl:px-1 relative pointer-events-none
                         ${isCurrentMonth ? 'text-zinc-600' : 'text-zinc-400'}
                         ${dayIsToday ? 'text-violet-400 font-bold' : ''}
                         ${isSelected ? 'text-[#7380b6]' : ''}
@@ -301,25 +342,17 @@ const CalendarPage = () => {
                     >
                       {format(day, 'd')}
                     </span>
-                    
-                    {/* Show indicators */}
+
+                    {/* Small screens: dots */}
                     {dayShows.length > 0 && (
-                      <div className="flex flex-wrap gap-0.5 justify-center">
+                      <div className="flex flex-wrap gap-0.5 justify-center relative pointer-events-none xl:hidden">
                         {dayShows.slice(0, 3).map((show) => {
-                          const code = (show.rds_station || '').toLowerCase();
-                          const cfg = stationLookup[code];
-                          const dotStyle = cfg ? { backgroundColor: cfg.color } : null;
-                          const fallbackCls = code === 'both'
-                            ? 'bg-violet-400'
-                            : (!code || code === 'none')
-                              ? statusColors[show.status]
-                              : 'bg-zinc-400';
+                          const marker = getMarker(show);
                           return (
                             <div
                               key={show.id}
-                              className={`w-1.5 h-1.5 rounded-full ${dotStyle ? '' : fallbackCls}`}
-                              style={dotStyle || undefined}
-                              title={`${show.title}${code && code !== 'none' ? ` (${code.toUpperCase()})` : ''}`}
+                              className={`w-1.5 h-1.5 rounded-full ${marker.className}`}
+                              style={marker.style}
                             />
                           );
                         })}
@@ -330,7 +363,35 @@ const CalendarPage = () => {
                         )}
                       </div>
                     )}
-                  </button>
+
+                    {/* Wide screens: the shows themselves */}
+                    {dayShows.length > 0 && (
+                      <div className={`hidden xl:block relative pointer-events-none ${isCurrentMonth ? '' : 'opacity-60'}`}>
+                        {visibleShows.map((show) => {
+                          const marker = getMarker(show);
+                          return (
+                            <button
+                              key={show.id}
+                              type="button"
+                              data-testid={`calendar-show-${show.id}`}
+                              onClick={() => openShow(show.id)}
+                              title={`${show.start_time} - ${show.end_time} ${show.title}`}
+                              className="pointer-events-auto w-full h-[22px] px-1 flex items-center gap-1.5 rounded text-left text-xs hover:bg-zinc-300/60 transition-colors"
+                            >
+                              <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${marker.className}`} style={marker.style} />
+                              <span className="font-mono text-[11px] text-zinc-500 shrink-0">{show.start_time}</span>
+                              <span className="truncate text-zinc-800">{show.title}</span>
+                            </button>
+                          );
+                        })}
+                        {dayShows.length > visibleShows.length && (
+                          <span className="block h-[22px] leading-[22px] px-1 text-[11px] text-zinc-500">
+                            +{dayShows.length - visibleShows.length} more
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
                 );
               })}
             </div>
@@ -408,7 +469,7 @@ const CalendarPage = () => {
                       <button
                         key={show.id}
                         data-testid={`sidebar-show-${show.id}`}
-                        onClick={() => navigate(navTo(`/shows/${show.id}`))}
+                        onClick={() => openShow(show.id)}
                         className="w-full text-left p-3 bg-zinc-50 rounded-lg hover:bg-zinc-200 transition-colors group"
                       >
                         <div className="flex gap-3">
