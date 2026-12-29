@@ -16,6 +16,8 @@
 
 **Bijgewerkt:** 28-12-2026 18:38 (incrementele run) – twee nieuwe commits op `main` nagekeken en in deze branch gemerged (gewone merge, `main` = `ebac50a5cae0914d5b4e128904a77909f97e98f2`): `067bafb` (netwerkbeheerders en Koodh Support melden zich enkel nog aan via Noxdock) en `ebac50a` (site-middleware: zonder site-header krijg je je enige site of een 400, en een ID van iets van een andere site geeft 404). Nagekeken met gitleaks en een handmatige review; semgrep kon niet draaien (register `semgrep.dev` geblokkeerd door de netwerkinstellingen van de sessie). Geen nieuwe Kritiek/Hoog/Middel. Nieuw: bevinding 24 (Laag) en 25 (Info). Commit `ebac50a` verkleint het risico van bevinding 2 duidelijk (zie de noot bij 24). Geen nieuwe code-fixes.
 
+**Bijgewerkt:** 29-12-2026 03:38 (volledige run) – `main` (nu commit `94c05c6`) is in deze branch gemerged (gewone merge, geen conflicten). Nieuw op `main`: één commit van 29-12-2026 (programmapagina: gewone dagcellen met de shows op brede schermen, en "terug" vanaf een show keert terug naar het schema; `CalendarPage.js`, `ShowDetailPage.js`). Nagekeken: `month` en `day` uit de URL-query worden alleen als datum geparsed; de terugkeerlink komt uit `location.state`, die alleen de app zelf zet (niet via een externe link), en gaat via `navigate()` naar een intern pad, dus geen open redirect. Geen nieuwe HTML-invoer of API-aanroepen. Opnieuw gescand met gitleaks (werkboom en volledige historie van alle branches: geen nieuwe geheimen, alleen de bekende treffers) en pip-audit (geen nieuwe adviezen ten opzichte van de vorige run). `yarn audit` vond twee nieuwe adviezen in de build-keten: **bevinding 26 (Info, opgelost) en 27 (Info, aanbeveling)**. `yarn audit` (dependencies) ging van 0 kritiek / 12 hoog / 30 middel / 5 laag naar 0 / 10 / 28 / 2. `yarn install` en `yarn build`: OK (Compiled with warnings: bestaande eslint-waarschuwingen over hook-dependencies, ook op `main`; met `CI=true` worden die als fout behandeld). De samenvattingstabel hieronder telt de bevindingen van vóór deze update.
+
 ## Samenvatting
 | Ernst | Aantal | Opgelost in deze branch |
 |---|---|---|
@@ -169,6 +171,18 @@ Het grootste probleem zit in de multi-tenant scheiding. **Alle klanten delen é�
 - **Wat is het risico?** gitleaks (`generic-api-key`) markeert twee wachtwoorden in de nieuwe test. Het zijn placeholders voor testgebruikers op `example.test` in een in-memory testdatabase, geen echte geheimen. De CI-job "Secrets scan" slaagt op deze branch.
 - **Fix:** Geen. Wil je dat een volledige historiescan met gitleaks ook lokaal schoon blijft, voeg dan de twee fingerprints toe aan `.gitleaksignore`, zoals eerder voor `test_shared_team_scope.py`.
 
+### 26. [Info] node-forge 1.4.4 in de dev-server-keten (react-scripts) – OPGELOST (run 29-12-2026)
+- **Bestand:** `frontend/yarn.lock` (`node-forge@^1`, via `react-scripts` → `webpack-dev-server` → `selfsigned`).
+- **Wat is het risico?** Sinds de vorige run zijn er nieuwe adviezen voor node-forge tot en met 1.4.5, o.a. GHSA-9qhm-wq3j-j774 en GHSA-q5xr-2c22-5qfr (hoog volgens de advisory): een hostnaamcontrole die `subjectAltName` negeert en certificaten die gewijzigd kunnen worden zonder dat de handtekening ongeldig wordt. node-forge maakt hier alleen het self-signed certificaat voor `yarn start` met HTTPS; de app zelf en de productiebuild gebruiken het niet.
+- **Hoe zou een aanvaller dit gebruiken (concept):** in deze opzet niet realistisch; de fouten zijn pas bruikbaar als een programma met node-forge certificaten van anderen controleert.
+- **Fix:** alleen de lockfile bijgewerkt naar node-forge 1.6.0 (binnen het bestaande bereik `^1`, geen wijziging in `package.json`). Build getest, zie de update bovenaan.
+
+### 27. [Info] Nieuw advies voor webpack-dev-middleware in de dev-server (react-scripts) – AANBEVELING (run 29-12-2026)
+- **Bestand:** `frontend/package.json` (`react-scripts 5.0.1` → `webpack-dev-server 4` → `webpack-dev-middleware 5.3.4`) en `frontend/yarn.lock`; vastgesteld met `yarn audit --groups dependencies`.
+- **Wat is het risico?** GHSA-g84c-rxfj-3j2c (hoog volgens de advisory): path traversal in webpack-dev-middleware vóór 7.4.6 als `publicPath` niet op een `/` eindigt. Dit pakket draait alleen tijdens `yarn start` (de lokale dev-server) en zit niet in de productiebuild die bezoekers krijgen. CRA zet `publicPath` standaard op `/`, dus de kwetsbare situatie doet zich hier normaal niet voor.
+- **Hoe zou een aanvaller dit gebruiken (concept):** iemand die de dev-server van een ontwikkelaar kan bereiken (bv. op hetzelfde netwerk) vraagt met een gemanipuleerd pad bestanden buiten de buildmap op. Niet van toepassing op productie.
+- **Fix (aanbeveling):** de fix zit pas in de 7.x-reeks, die niet samengaat met `webpack-dev-server 4` uit `react-scripts`. Een geforceerde `resolutions`-regel breekt de dev-server, dus niet toegepast. Meenemen in de overstap van CRA naar Vite; tot dan de dev-server niet op een publiek of gedeeld netwerk draaien.
+
 ## Build- en testresultaten (na de fix)
 
 **Run 28-12-2026 18:38:** geen code gewijzigd door deze run. CI op `main` (`ebac50a`) en op deze branch: "Secrets scan" geslaagd; "Security tests and dependency audit" mislukt op beide (248 geslaagd, 2 mislukt, 16 errors). De errors en één mislukking komen van de rate limiter tijdens de testrun (`Rate limit exceeded` in `test_video_link.py` en `test_xss.py`); de andere mislukking is `test_support_queue.py::test_taking_a_ticket_puts_it_in_progress_and_wrap_up_closes_mine` (`'open' == 'searching'`). Dat zit al op `main` en komt niet van deze branch. De nieuwe tests `test_noxdock.py` en `test_other_site.py` slagen.
@@ -192,6 +206,7 @@ Het grootste probleem zit in de multi-tenant scheiding. **Alle klanten delen é�
 - Aanbeveling: nieuwe `domutils`-adviezen (bevinding 20) meenemen in de overstap naar Vite.
 - Aanbeveling (bevinding 21): grenzen zetten op wat een Clara Frames-verbindingssleutel mag aanmaken en op de schijf mag achterlaten.
 - Aanbeveling (bevinding 22): de CSP van de videospeler beperken tot de mappen van het Cast SDK en daarna Chromecast testen.
+- Aanbeveling (run 29-12-2026): het nieuwe webpack-dev-middleware-advies (GHSA-g84c-rxfj-3j2c) meenemen in de overstap van CRA/`react-scripts` naar Vite.
 
 ---
 ⚠️ Niet mergen of deployen zonder akkoord van Yannick.
