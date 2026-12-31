@@ -20,6 +20,8 @@
 
 **Bijgewerkt:** 30-12-2026 03:38 (volledige run) – `main` ongewijzigd sinds de vorige run (commit `94c05c6`), en geen nieuwe commits op welke branch ook. Gitleaks is daarom niet opnieuw gedraaid: de volledige historie is in de vorige run gescand en sindsdien niet veranderd. Opnieuw gescand met pip-audit (zelfde adviezen als de vorige run) en de frontend-audit: `yarn audit --groups dependencies` ging van 0 kritiek / 10 hoog / 28 middel / 2 laag naar 0 / 11 / 32 / 2; het verschil zijn precies de vijf nieuwe adviezen van vandaag voor `html-minifier-terser`. Nieuw: **bevinding 28 (Info, aanbeveling)**. Geen nieuwe code-fixes, dus geen nieuwe build nodig. De samenvattingstabel hieronder telt de bevindingen van vóór deze update.
 
+**Bijgewerkt:** 31-12-2026 03:38 (volledige run) – `main` ongewijzigd sinds de vorige run (commit `94c05c6`), en geen nieuwe commits op welke branch ook. Gitleaks is daarom niet opnieuw gedraaid: de volledige historie is eerder gescand en sindsdien niet veranderd. Semgrep kon zijn regelset niet downloaden (netwerk afgeschermd); de code is sinds de vorige review niet gewijzigd. pip-audit: alleen het bekende Pillow-advies, bevinding 19. `yarn audit --groups dependencies` ging van 0 kritiek / 28 hoog / 34 middel / 2 laag naar 0 / 12 / 34 / 2 na de fix. Nieuw: **bevinding 29 (Info, opgelost: `ws` in de lockfile bijgewerkt)** en **bevinding 30 (Info, aanbeveling: drie extra html-minifier-terser-adviezen)**. Na de fix: `yarn install --frozen-lockfile` geslaagd, `yarn test` geslaagd (geen falende tests); `yarn build` geslaagd ("Compiled with warnings": bestaande lint-waarschuwingen, niet door deze wijziging). De samenvattingstabel hieronder telt de bevindingen van vóór deze update.
+
 ## Samenvatting
 | Ernst | Aantal | Opgelost in deze branch |
 |---|---|---|
@@ -191,7 +193,20 @@ Het grootste probleem zit in de multi-tenant scheiding. **Alle klanten delen é�
 - **Hoe zou een aanvaller dit gebruiken (concept):** alleen wie `public/index.html` zelf kan aanpassen (en dus al schrijfrechten op de repo heeft) kan HTML aanleveren die na het minifyen anders uitvalt dan bedoeld, of de build laten vastlopen. Voor bezoekers van de site is er vandaag geen aanvalspad.
 - **Fix (aanbeveling):** er bestaat nog geen versie met een fix, dus een `resolutions`-regel helpt niet; niets aangepast. Meenemen in de overstap van CRA naar Vite (Vite gebruikt html-minifier-terser standaard niet), of zodra er een gepatchte release is die versie via `resolutions` vastzetten. Tot dan in `public/index.html` geen ge-escapete `</script>`- of `</noscript>`-varianten en geen `javascript:`-achtige URL's toevoegen.
 
+### 29. [Info] Nieuwe adviezen voor `ws` in de dev- en testketen – OPGELOST (run 31-12-2026)
+- **Bestand:** `frontend/yarn.lock` (`ws@^7.4.6` en `ws@^8.13.0`; komt binnen via `react-scripts` → `webpack-dev-server` en via `jest` → `jsdom`)
+- **Wat is het risico?** Op 30 en 31-12-2026 gepubliceerd, volgens de advisories "hoog": GHSA-rx28-c24h-x234 (geheugen opgebruiken via vastgehouden buffers), GHSA-w7p6-25gg-jppr (crash door een onopgevangen TypeError bij het parsen van frames), GHSA-25qv-j4h4-x525 (event loop blokkeren bij het parsen van frames) en GHSA-8862-65x6-997w (decompressie die niet stopt nadat de limiet overschreden is). Alle gaan over denial of service op een WebSocket-verbinding. In deze repo zit `ws` alleen in de devserver (`yarn start`) en in de testomgeving (jsdom). Het komt niet in de bundel die bezoekers krijgen en draait niet in productie. Daarom Info.
+- **Hoe zou een aanvaller dit gebruiken (concept):** alleen tegen een ontwikkelaar die de devserver op een netwerk draait: met gemanipuleerde WebSocket-frames het dev-proces laten vastlopen of crashen. Er is geen pad naar de live site.
+- **Fix:** in `frontend/yarn.lock` `ws` binnen dezelfde major opgetrokken: 7.5.14 → 7.5.16 en 8.23.1 → 8.23.4 (patchreleases; `package.json` is niet gewijzigd). `yarn audit` toont daarna geen `ws`-adviezen meer. `yarn install --frozen-lockfile`, `yarn test` en `yarn build` slagen.
+
+### 30. [Info] Drie extra adviezen voor html-minifier-terser, aanvulling op bevinding 28 – AANBEVELING (run 31-12-2026)
+- **Bestand:** `frontend/package.json` (`react-scripts 5.0.1` → `html-webpack-plugin 5` → `html-minifier-terser 6.1.0`)
+- **Wat is het risico?** Naast de vijf adviezen uit bevinding 28 staan er nu nog drie open voor alle versies t/m 8.0.0, alle drie zonder gepatchte versie: GHSA-fqqw-8w82-9whr (hoog volgens de advisory: template-injectie via ge-escapete template-delimiters), GHSA-xj2w-hgmw-33h3 (middel: XSS via CSS- en JavaScript-escapes in attributen) en GHSA-xwg2-h89f-j6f4 (middel: de standaard `ignoreCustomFragments` kunnen tekst binnen scripts verkeerd behandelen). Ze zijn kort na de vijf eerste gepubliceerd en stonden nog niet in het rapport van de vorige run. Net als bij bevinding 28 minifiet de build alleen het eigen `public/index.html`, zonder invoer van bezoekers of derden. De minifier draait niet in productie.
+- **Hoe zou een aanvaller dit gebruiken (concept):** alleen wie `public/index.html` zelf kan aanpassen (en dus al schrijfrechten op de repo heeft). Voor bezoekers is er geen aanvalspad.
+- **Fix (aanbeveling):** zelfde als bevinding 28: niets aan te passen zolang er geen gepatchte release is; meenemen in de overstap van CRA naar Vite.
+
 ## Build- en testresultaten (na de fix)
+- **Run 31-12-2026:** alleen `frontend/yarn.lock` gewijzigd (`ws`). `yarn install --frozen-lockfile` geslaagd (integriteit gecontroleerd), `yarn test` geslaagd (geen falende tests); `yarn build` geslaagd ("Compiled with warnings": bestaande lint-waarschuwingen, niet door deze wijziging). Backend niet gewijzigd.
 
 **Run 28-12-2026 18:38:** geen code gewijzigd door deze run. CI op `main` (`ebac50a`) en op deze branch: "Secrets scan" geslaagd; "Security tests and dependency audit" mislukt op beide (248 geslaagd, 2 mislukt, 16 errors). De errors en één mislukking komen van de rate limiter tijdens de testrun (`Rate limit exceeded` in `test_video_link.py` en `test_xss.py`); de andere mislukking is `test_support_queue.py::test_taking_a_ticket_puts_it_in_progress_and_wrap_up_closes_mine` (`'open' == 'searching'`). Dat zit al op `main` en komt niet van deze branch. De nieuwe tests `test_noxdock.py` en `test_other_site.py` slagen.
 - **Run 24-12-2026 18:38 (na de merge van `main`):** merge conflictvrij. `backend/tests/security`: **240 geslaagd** (inclusief de nieuwe CORS- en `?card=1`-checks in `test_video_link.py`). Frontend en dependencies niet gewijzigd door deze branch, dus niet opnieuw gebouwd. Nieuwe commits met een patroonzoektocht op geheimen nagekeken: niets gevonden.
@@ -216,6 +231,7 @@ Het grootste probleem zit in de multi-tenant scheiding. **Alle klanten delen é�
 - Aanbeveling (bevinding 22): de CSP van de videospeler beperken tot de mappen van het Cast SDK en daarna Chromecast testen.
 - Aanbeveling (run 29-12-2026): het nieuwe webpack-dev-middleware-advies (GHSA-g84c-rxfj-3j2c) meenemen in de overstap van CRA/`react-scripts` naar Vite.
 - Aanbeveling (run 30-12-2026): de nieuwe html-minifier-terser-adviezen (bevinding 28, nog zonder fix) meenemen in de overstap van CRA/`react-scripts` naar Vite.
+- Aanbeveling (run 31-12-2026): de drie extra html-minifier-terser-adviezen (bevinding 30, nog zonder fix) meenemen in de overstap van CRA/`react-scripts` naar Vite.
 
 ---
 ⚠️ Niet mergen of deployen zonder akkoord van Yannick.
