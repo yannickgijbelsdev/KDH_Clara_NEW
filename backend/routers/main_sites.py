@@ -492,8 +492,11 @@ async def delete_main_site(
         "media_assets", "media_folders", "wordpress_sites", "rds_settings",
         "rds_sequences", "rds_scheduled_texts", "rds_outputs", "rds_stations",
         "firewall_settings", "task_boards", "task_columns", "tasks",
-        "studios", "categories",
+        "studios", "categories", "webview_sites", "webview_versions",
     ]
+    for s in await db.webview_sites.find({"main_site_id": main_site_id}, {"_id": 0, "id": 1}).to_list(100):
+        await db.webview_fields.delete_many({"site_id": s["id"]})
+        await db.webview_sessions.delete_many({"site_id": s["id"]})
     for coll in related_collections:
         await db[coll].delete_many({"main_site_id": main_site_id})
 

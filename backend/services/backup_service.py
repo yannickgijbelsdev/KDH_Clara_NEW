@@ -31,6 +31,7 @@ MAIN_SITE_COLLECTIONS = [
     "endpoint_settings", "firewall_rules", "firewall_settings",
     "domain_configs", "folder_shares",
     "occurrence_assignments", "series_assignments",
+    "webview_sites", "webview_versions",
 ]
 
 TEAM_COLLECTIONS = [

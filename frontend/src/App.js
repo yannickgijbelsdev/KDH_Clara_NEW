@@ -62,6 +62,7 @@ const PersonalSettingsPage = lazy(() => import('./pages/PersonalSettingsPage'));
 const RDSPage = lazy(() => import('./pages/RDSPage'));
 const ClaraFlowsPage = lazy(() => import('./pages/ClaraFlowsPage'));
 const VideoEndpointsPage = lazy(() => import('./pages/VideoEndpointsPage'));
+const WebviewPage = lazy(() => import('./pages/WebviewPage'));
 const RoomBookingsPage = lazy(() => import('./pages/RoomBookingsPage'));
 const RDSMonitorPage = lazy(() => import('./pages/RDSMonitorPage'));
 const SitesListPage = lazy(() => import('./pages/Sites/SitesListPage'));
@@ -297,6 +298,7 @@ const AppRoutes = () => {
         <Route path="clara-flows" element={<ClaraFlowsPage />} />
         <Route path="video-endpoints" element={<VideoEndpointsPage />} />
         <Route path="room-bookings" element={<RoomBookingsPage />} />
+        <Route path="webview" element={<WebviewPage />} />
       </Route>
 
       <Route path="/support/:ticketId" element={<ProtectedRoute><SupportRoute /></ProtectedRoute>} />

@@ -10,6 +10,7 @@ import { ChatsCircle } from '@phosphor-icons/react/dist/csr/ChatsCircle';
 import { ClockCounterClockwise } from '@phosphor-icons/react/dist/csr/ClockCounterClockwise';
 import { CloudArrowUp } from '@phosphor-icons/react/dist/csr/CloudArrowUp';
 import { CrownSimple } from '@phosphor-icons/react/dist/csr/CrownSimple';
+import { CursorClick } from '@phosphor-icons/react/dist/csr/CursorClick';
 import { Door } from '@phosphor-icons/react/dist/csr/Door';
 import { FileCode } from '@phosphor-icons/react/dist/csr/FileCode';
 import { FilmStrip } from '@phosphor-icons/react/dist/csr/FilmStrip';
@@ -80,6 +81,7 @@ export const MI = {
   assistant: wrap(Sparkle, 'assistant'),
   apiEndpoints: wrap(PlugsConnected, 'apiEndpoints'),
   video: wrap(FilmStrip, 'video'),
+  webview: wrap(CursorClick, 'webview'),
   rooms: wrap(Door, 'rooms'),
   flows: wrap(FlowArrow, 'flows'),
   settings: wrap(GearSix, 'settings'),

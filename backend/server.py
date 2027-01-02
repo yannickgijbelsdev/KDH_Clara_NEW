@@ -89,6 +89,7 @@ from routers.data_transfer import data_transfer_router
 from routers.news_public import news_public_router
 from routers.clara_flows import clara_flows_router
 from routers.video_endpoints import video_router, public_video_router
+from routers.webview import webview_router, public_webview_router
 from routers.video_link import video_link_router, watch_router
 from routers.liveblog import liveblog_router
 from routers.video_uploads import video_upload_router
@@ -218,6 +219,8 @@ api_router.include_router(video_upload_router)
 api_router.include_router(qr_router)
 api_router.include_router(media_editor_router)
 api_router.include_router(bookings_router)
+api_router.include_router(webview_router)
+api_router.include_router(public_webview_router)
 
 
 # ============== ADDITIONAL API ROUTES ==============
@@ -285,6 +288,9 @@ async def get_menu_counts(request: Request, current_user: dict = Depends(get_cur
         "deleted_at": {"$exists": False}
     })
     counts["content"] = content_count
+
+    # Websites the customer can change (Webview); the menu shows the page when there is one
+    counts["webview"] = await db.webview_sites.count_documents({"main_site_id": main_site_id}) if main_site_id else 0
     
     # Trash - deleted items (admin only)
     if is_admin:
@@ -1337,6 +1343,10 @@ async def startup_db_client():
     from services.loop_watchdog import start_loop_watchdog
     start_loop_watchdog()
     await db.qr_codes.create_index("code", unique=True)
+    await db.webview_sites.create_index("key", unique=True)
+    await db.webview_fields.create_index([("site_id", 1), ("key", 1)], unique=True)
+    await db.webview_versions.create_index([("site_id", 1), ("number", -1)])
+    await db.webview_sessions.create_index("token_hash")
     await db.qr_scans.create_index([("qr_id", 1), ("scanned_at", 1)])
     await db.qr_scans.create_index([("qr_id", 1), ("visitor", 1)])
     await db.social_accounts.create_index([("main_site_id", 1), ("network", 1), ("remote_id", 1)])

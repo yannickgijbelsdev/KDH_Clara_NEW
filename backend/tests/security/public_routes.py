@@ -99,6 +99,12 @@ PUBLIC_ROUTES = {
     "/api/public/schedule/{station}/day/{day}",
     "/api/public/schedule/{station}/today",
     "/api/q/{code}",
+    # Clara Webview: published texts of a website, and its editor (own edit token, checked in services/webview.editor)
+    "/api/public/webview/editor.js",
+    "/api/public/webview/{key}.js",
+    "/api/public/webview/{key}.json",
+    "/api/public/webview/edit/picture",
+    "/api/public/webview/edit/{action}",
     "/api/share/{share_token}",
     "/api/sites/public/{main_site_slug}/{site_slug}",
     "/api/sites/public/{main_site_slug}/{site_slug}/submit",

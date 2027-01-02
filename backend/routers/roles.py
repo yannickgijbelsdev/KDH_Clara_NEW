@@ -47,6 +47,7 @@ PERMISSION_CATEGORIES = [
         "group": "Sites",
         "permissions": [
             {"id": "sites", "label": "Sites"},
+            {"id": "webview", "label": "Webview"},
         ]
     },
     {
@@ -133,7 +134,7 @@ def _generate_default_permissions(slug):
         for pid in all_ids:
             if pid in ("team_settings", "firewall", "wordpress", "activity_logs"):
                 permissions[pid] = {"view": False, "create": False, "edit": False, "delete": False}
-            elif pid in ("shows", "rundown", "calendar", "content_library", "media_library", "content_approval", "team_chat", "call_studio", "support_tickets"):
+            elif pid in ("shows", "rundown", "calendar", "content_library", "media_library", "content_approval", "team_chat", "call_studio", "support_tickets", "webview"):
                 permissions[pid] = {"view": True, "create": True, "edit": True, "delete": True}
             else:
                 permissions[pid] = {"view": True, "create": False, "edit": False, "delete": False}

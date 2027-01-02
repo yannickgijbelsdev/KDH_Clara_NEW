@@ -148,6 +148,7 @@ const FEATURE_NAV_ITEMS = {
   enterprise_assistant: { to: 'enterprise-assistant', icon: MI.assistant, label: 'Enterprise Assistant' },
   api_endpoints: { to: 'api-endpoints', icon: MI.apiEndpoints, label: 'API Endpoints', adminOnly: true },
   video_endpoints: { to: 'video-endpoints', icon: MI.video, label: 'Video Endpoints' },
+  webview: { to: 'webview', icon: MI.webview, label: 'Webview' },
   room_bookings: { to: 'room-bookings', icon: MI.rooms, label: 'Room Bookings' },
   clara_flows: { to: 'clara-flows', icon: MI.flows, label: 'Clara Flows', adminOnly: true },
 };
@@ -260,6 +261,8 @@ const MainSiteDashboardContent = () => {
     validRoutes.add('video-endpoints');
     // Room Bookings is available for every tenant — non-admins book, admins manage rooms
     validRoutes.add('room-bookings');
+    // Webview checks its own right; the menu shows it when a website is connected
+    validRoutes.add('webview');
     // Social channel setup lives next to the content library
     if (enabledFeatures.includes('content_library')) validRoutes.add('social');
     // Technical sites always have zerotier + team access
@@ -783,6 +786,16 @@ const MainSiteDashboardContent = () => {
           });
         }
       }
+    }
+
+    // Webview — the customer's own website. Shown once a website is connected, and always
+    // for Koodh, who connects it. Not a feature flag: a licence package would switch it off again.
+    if (user?.is_network_admin || user?.is_system_admin || (menuCounts.webview > 0 && (userIsAdmin || canView('webview')))) {
+      const item = FEATURE_NAV_ITEMS.webview;
+      const entry = { ...item, to: `/${mainSiteSlug}/${item.to}`, featureId: 'webview' };
+      const contentGroup = groups.find((g) => g.id === 'content');
+      if (contentGroup) contentGroup.items.push(entry);
+      else groups.push({ id: 'webview', label: 'Webview', icon: MI.webview, items: [entry] });
     }
 
     // Video Endpoints — own top-level group, visible for editors + admins

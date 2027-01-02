@@ -11,14 +11,19 @@ async def get_user_permissions(request: Request, current_user: dict) -> dict:
     Returns dict of {feature_id: {view: bool, create: bool, edit: bool, delete: bool}}
     Network admins get all permissions.
     """
-    # Network admins have full access
-    if current_user.get("is_network_admin"):
-        return {"_full_access": True}
-
     main_site_id = await get_main_site_id_from_header(request)
-    if not main_site_id:
+    if not main_site_id and not current_user.get("is_network_admin"):
         # No main site context — fall back to legacy role-based defaults
         return {"_full_access": current_user.get("role") == "admin"}
+    return await permissions_on_site(current_user, main_site_id)
+
+
+async def permissions_on_site(current_user: dict, main_site_id: str) -> dict:
+    """The same, for a main site that is known already. Does not check which
+    sites a network admin may open (services/site_scope.py does)."""
+    # Network admins have full access
+    if current_user.get("is_network_admin") or current_user.get("is_system_admin") or current_user.get("is_primary_network_admin"):
+        return {"_full_access": True}
 
     # Get the user's role for this main site
     site_access = await db.main_site_users.find_one(
