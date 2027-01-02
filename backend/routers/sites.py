@@ -57,6 +57,20 @@ def verify_password(password: str, hashed: str) -> bool:
     return hash_password(password) == hashed
 
 
+async def _site_in_reach(site: dict, current_user: dict) -> bool:
+    """A page belongs to one main site: only people who may open that main site reach it.
+
+    The team is shared by every customer, so a team_id match alone is not enough.
+    """
+    if not site:
+        return False
+    main_site_id = site.get("main_site_id")
+    if not main_site_id:
+        return True
+    from services.site_scope import can_open_site
+    return await can_open_site(current_user, main_site_id)
+
+
 # ============== SITE CRUD ==============
 
 @sites_router.get("")
@@ -99,7 +113,7 @@ async def get_sites(
             {"_id": 0, "password_hash": 0}
         ).to_list(100)
     
-    return sites
+    return [s for s in sites if await _site_in_reach(s, current_user)]
 
 
 @sites_router.post("")
@@ -210,7 +224,7 @@ async def get_site(
         {"_id": 0, "password_hash": 0}
     )
     
-    if not site:
+    if not site or not await _site_in_reach(site, current_user):
         raise HTTPException(status_code=404, detail="Site not found")
     
     return site
@@ -271,7 +285,7 @@ async def update_site(
     if not has_access and is_admin and team_id and site.get("team_id") == team_id:
         has_access = True
     
-    if not has_access:
+    if not has_access or not await _site_in_reach(site, current_user):
         raise HTTPException(status_code=404, detail="Site not found")
     
     # If slug is being changed, check uniqueness
@@ -318,6 +332,9 @@ async def delete_site(
     """Delete a site."""
     team_id = current_user.get('team_id')
     
+    site = await db.sites.find_one({"id": site_id, "team_id": team_id}, {"_id": 0, "id": 1, "main_site_id": 1})
+    if not site or not await _site_in_reach(site, current_user):
+        raise HTTPException(status_code=404, detail="Site not found")
     result = await db.sites.delete_one({"id": site_id, "team_id": team_id})
     
     if result.deleted_count == 0:
@@ -342,7 +359,7 @@ async def upload_site_logo(
     team_id = current_user.get('team_id')
     
     site = await db.sites.find_one({"id": site_id, "team_id": team_id})
-    if not site:
+    if not site or not await _site_in_reach(site, current_user):
         raise HTTPException(status_code=404, detail="Site not found")
     
     # Validate file type
@@ -392,7 +409,7 @@ async def upload_site_header(
     team_id = current_user.get('team_id')
     
     site = await db.sites.find_one({"id": site_id, "team_id": team_id})
-    if not site:
+    if not site or not await _site_in_reach(site, current_user):
         raise HTTPException(status_code=404, detail="Site not found")
     
     # Validate file type
@@ -442,7 +459,7 @@ async def upload_site_audio(
     team_id = current_user.get('team_id')
     
     site = await db.sites.find_one({"id": site_id, "team_id": team_id})
-    if not site:
+    if not site or not await _site_in_reach(site, current_user):
         raise HTTPException(status_code=404, detail="Site not found")
     
     # Validate file type
@@ -497,7 +514,7 @@ async def get_site_users(
     team_id = current_user.get('team_id')
     
     site = await db.sites.find_one({"id": site_id, "team_id": team_id})
-    if not site:
+    if not site or not await _site_in_reach(site, current_user):
         raise HTTPException(status_code=404, detail="Site not found")
     
     site_users = await db.site_users.find(
@@ -537,7 +554,7 @@ async def add_site_user(
     team_id = current_user.get('team_id')
     
     site = await db.sites.find_one({"id": site_id, "team_id": team_id})
-    if not site:
+    if not site or not await _site_in_reach(site, current_user):
         raise HTTPException(status_code=404, detail="Site not found")
     
     # Check if user exists in team
@@ -565,7 +582,7 @@ async def remove_site_user(
     team_id = current_user.get('team_id')
     
     site = await db.sites.find_one({"id": site_id, "team_id": team_id})
-    if not site:
+    if not site or not await _site_in_reach(site, current_user):
         raise HTTPException(status_code=404, detail="Site not found")
     
     await db.site_users.delete_one({"site_id": site_id, "user_id": user_id})
@@ -584,7 +601,7 @@ async def get_site_submissions(
     team_id = current_user.get('team_id')
     
     site = await db.sites.find_one({"id": site_id, "team_id": team_id})
-    if not site:
+    if not site or not await _site_in_reach(site, current_user):
         raise HTTPException(status_code=404, detail="Site not found")
     
     submissions = await db.site_submissions.find(
@@ -605,7 +622,7 @@ async def delete_submission(
     team_id = current_user.get('team_id')
     
     site = await db.sites.find_one({"id": site_id, "team_id": team_id})
-    if not site:
+    if not site or not await _site_in_reach(site, current_user):
         raise HTTPException(status_code=404, detail="Site not found")
     
     await db.site_submissions.delete_one({"id": submission_id, "site_id": site_id})
@@ -623,7 +640,7 @@ async def get_site_submission_count(
     user_id = current_user.get('id')
     
     site = await db.sites.find_one({"id": site_id, "team_id": team_id})
-    if not site:
+    if not site or not await _site_in_reach(site, current_user):
         raise HTTPException(status_code=404, detail="Site not found")
     
     # Get last viewed timestamp for this user
@@ -655,7 +672,7 @@ async def mark_submissions_viewed(
     user_id = current_user.get('id')
     
     site = await db.sites.find_one({"id": site_id, "team_id": team_id})
-    if not site:
+    if not site or not await _site_in_reach(site, current_user):
         raise HTTPException(status_code=404, detail="Site not found")
     
     now = datetime.now(timezone.utc).isoformat()

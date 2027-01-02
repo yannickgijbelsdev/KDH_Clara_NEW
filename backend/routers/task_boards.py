@@ -90,6 +90,12 @@ class CalendarSyncConfig(BaseModel):
     calendar_id: Optional[str] = None
 
 
+async def _board_or_404(board_id: str, main_site_id: str) -> None:
+    """Columns and tasks are reached through their board: it must be on this site."""
+    if not await db.task_boards.find_one({"id": board_id, "main_site_id": main_site_id}, {"_id": 1}):
+        raise HTTPException(status_code=404, detail="Board not found")
+
+
 # ── Boards CRUD ──
 
 @task_boards_router.get("/boards")
@@ -179,7 +185,7 @@ async def update_board(
     update = {k: v for k, v in body.dict().items() if v is not None}
     update["updated_at"] = datetime.now(timezone.utc).isoformat()
     await db.task_boards.update_one({"id": board_id, "main_site_id": main_site_id}, {"$set": update})
-    board = await db.task_boards.find_one({"id": board_id}, {"_id": 0})
+    board = await db.task_boards.find_one({"id": board_id, "main_site_id": main_site_id}, {"_id": 0})
     return board
 
 
@@ -189,7 +195,9 @@ async def delete_board(
     main_site_id: str = Depends(get_main_site_id_from_header),
     current_user: dict = Depends(get_current_user),
 ):
-    await db.task_boards.delete_one({"id": board_id, "main_site_id": main_site_id})
+    res = await db.task_boards.delete_one({"id": board_id, "main_site_id": main_site_id})
+    if not res.deleted_count:
+        raise HTTPException(status_code=404, detail="Board not found")
     await db.task_columns.delete_many({"board_id": board_id})
     await db.tasks.delete_many({"board_id": board_id})
     return {"status": "deleted"}
@@ -239,6 +247,7 @@ async def create_column(
     main_site_id: str = Depends(get_main_site_id_from_header),
     current_user: dict = Depends(get_current_user),
 ):
+    await _board_or_404(board_id, main_site_id)
     max_order = await db.task_columns.find_one(
         {"board_id": board_id}, sort=[("order", -1)]
     )
@@ -268,6 +277,7 @@ async def reorder_columns(
     main_site_id: str = Depends(get_main_site_id_from_header),
     current_user: dict = Depends(get_current_user),
 ):
+    await _board_or_404(board_id, main_site_id)
     for idx, col_id in enumerate(body.column_ids):
         await db.task_columns.update_one(
             {"id": col_id, "board_id": board_id},
@@ -284,9 +294,10 @@ async def update_column(
     main_site_id: str = Depends(get_main_site_id_from_header),
     current_user: dict = Depends(get_current_user),
 ):
+    await _board_or_404(board_id, main_site_id)
     update = {k: v for k, v in body.dict().items() if v is not None}
     await db.task_columns.update_one({"id": column_id, "board_id": board_id}, {"$set": update})
-    col = await db.task_columns.find_one({"id": column_id}, {"_id": 0})
+    col = await db.task_columns.find_one({"id": column_id, "board_id": board_id}, {"_id": 0})
     return col
 
 
@@ -297,8 +308,9 @@ async def delete_column(
     main_site_id: str = Depends(get_main_site_id_from_header),
     current_user: dict = Depends(get_current_user),
 ):
+    await _board_or_404(board_id, main_site_id)
     await db.task_columns.delete_one({"id": column_id, "board_id": board_id})
-    await db.tasks.delete_many({"column_id": column_id})
+    await db.tasks.delete_many({"column_id": column_id, "board_id": board_id})
     return {"status": "deleted"}
 
 
@@ -310,11 +322,12 @@ async def delete_attachment(
     main_site_id: str = Depends(get_main_site_id_from_header),
     current_user: dict = Depends(get_current_user),
 ):
+    await _board_or_404(board_id, main_site_id)
     await db.tasks.update_one(
         {"id": task_id, "board_id": board_id, "main_site_id": main_site_id},
         {"$pull": {"attachments": {"id": attachment_id}}},
     )
-    task = await db.tasks.find_one({"id": task_id}, {"_id": 0})
+    task = await db.tasks.find_one({"id": task_id, "board_id": board_id}, {"_id": 0})
     return task
 
 
@@ -326,11 +339,12 @@ async def delete_comment(
     main_site_id: str = Depends(get_main_site_id_from_header),
     current_user: dict = Depends(get_current_user),
 ):
+    await _board_or_404(board_id, main_site_id)
     await db.tasks.update_one(
         {"id": task_id, "board_id": board_id, "main_site_id": main_site_id},
         {"$pull": {"comments": {"id": comment_id}}},
     )
-    task = await db.tasks.find_one({"id": task_id}, {"_id": 0})
+    task = await db.tasks.find_one({"id": task_id, "board_id": board_id}, {"_id": 0})
     return task
 
 
@@ -355,6 +369,7 @@ async def create_task(
     main_site_id: str = Depends(get_main_site_id_from_header),
     current_user: dict = Depends(get_current_user),
 ):
+    await _board_or_404(board_id, main_site_id)
     max_order = await db.tasks.find_one(
         {"board_id": board_id, "column_id": body.column_id}, sort=[("order", -1)]
     )
@@ -394,10 +409,11 @@ async def update_task(
     main_site_id: str = Depends(get_main_site_id_from_header),
     current_user: dict = Depends(get_current_user),
 ):
+    await _board_or_404(board_id, main_site_id)
     update = {k: v for k, v in body.dict().items() if v is not None}
     update["updated_at"] = datetime.now(timezone.utc).isoformat()
     await db.tasks.update_one({"id": task_id, "board_id": board_id, "main_site_id": main_site_id}, {"$set": update})
-    task = await db.tasks.find_one({"id": task_id}, {"_id": 0})
+    task = await db.tasks.find_one({"id": task_id, "board_id": board_id}, {"_id": 0})
     return task
 
 
@@ -408,6 +424,7 @@ async def delete_task(
     main_site_id: str = Depends(get_main_site_id_from_header),
     current_user: dict = Depends(get_current_user),
 ):
+    await _board_or_404(board_id, main_site_id)
     await db.tasks.delete_one({"id": task_id, "board_id": board_id, "main_site_id": main_site_id})
     return {"status": "deleted"}
 
@@ -420,6 +437,7 @@ async def move_task(
     main_site_id: str = Depends(get_main_site_id_from_header),
     current_user: dict = Depends(get_current_user),
 ):
+    await _board_or_404(board_id, main_site_id)
     # Get old task state for status change detection
     old_task = await db.tasks.find_one({"id": task_id, "board_id": board_id}, {"_id": 0})
     old_column_id = old_task.get("column_id") if old_task else None
@@ -438,7 +456,7 @@ async def move_task(
     ids.insert(max(0, min(body.order, len(ids))), task_id)
     for idx, tid in enumerate(ids):
         await db.tasks.update_one({"id": tid, "board_id": board_id}, {"$set": {"order": idx}})
-    task = await db.tasks.find_one({"id": task_id}, {"_id": 0})
+    task = await db.tasks.find_one({"id": task_id, "board_id": board_id}, {"_id": 0})
 
     # Send status change notification if column changed
     if old_column_id and old_column_id != body.column_id:
@@ -507,6 +525,7 @@ async def add_comment(
     main_site_id: str = Depends(get_main_site_id_from_header),
     current_user: dict = Depends(get_current_user),
 ):
+    await _board_or_404(board_id, main_site_id)
     comment = {
         "id": str(uuid.uuid4()),
         "text": body.text,
@@ -518,7 +537,7 @@ async def add_comment(
         {"id": task_id, "board_id": board_id, "main_site_id": main_site_id},
         {"$push": {"comments": comment}},
     )
-    task = await db.tasks.find_one({"id": task_id}, {"_id": 0})
+    task = await db.tasks.find_one({"id": task_id, "board_id": board_id}, {"_id": 0})
     return task
 
 
@@ -532,6 +551,7 @@ async def add_attachment(
     main_site_id: str = Depends(get_main_site_id_from_header),
     current_user: dict = Depends(get_current_user),
 ):
+    await _board_or_404(board_id, main_site_id)
     from services.s3_storage import upload_file_to_s3, is_s3_configured
 
     content = await file.read()
@@ -567,7 +587,7 @@ async def add_attachment(
         {"id": task_id, "board_id": board_id, "main_site_id": main_site_id},
         {"$push": {"attachments": attachment}},
     )
-    task = await db.tasks.find_one({"id": task_id}, {"_id": 0})
+    task = await db.tasks.find_one({"id": task_id, "board_id": board_id}, {"_id": 0})
     return task
 
 

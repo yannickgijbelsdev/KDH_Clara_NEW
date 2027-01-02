@@ -98,3 +98,21 @@ def test_other_site_cannot_pin(client, db, tokens):
     assert r.status_code in (403, 404)
     old = asyncio.run(db.content_items.find_one({"id": "old"}))
     assert not old.get("is_pinned")
+
+
+def test_without_site_header_no_pin_on_another_customers_article(client, db, tokens):
+    """Every customer shares one team, so leaving out X-Main-Site-ID must not
+    open other customers' articles (nor return them in the response)."""
+    _seed(db)
+    asyncio.run(db.users.update_many({}, {"$set": {"team_id": "team-a"}}))
+    r = client.put("/api/content/old/pin", json={"pinned": True}, headers=auth(tokens["member_b"]))
+    assert r.status_code == 404, r.text
+    old = asyncio.run(db.content_items.find_one({"id": "old"}))
+    assert not old.get("is_pinned")
+    # The same for an account without a team.
+    asyncio.run(db.users.update_many({}, {"$unset": {"team_id": ""}}))
+    r = client.put("/api/content/old/pin", json={"pinned": True}, headers=auth(tokens["member_b"]))
+    assert r.status_code == 404, r.text
+    # A network admin of the environment still can.
+    r = client.put("/api/content/old/pin", json={"pinned": True}, headers=auth(tokens["network_admin"]))
+    assert r.status_code == 200, r.text

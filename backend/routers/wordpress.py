@@ -30,12 +30,25 @@ from services.auth import get_current_user
 from services.main_site_context import get_main_site_id_from_header, get_effective_role
 from services.audit import log_action
 from services.security.encryption import encrypt as enc_field, decrypt as dec_field
+from services.security.ssrf import assert_public_url, UnsafeURLError
 
 # Security audit logger for WordPress integration
 wp_audit_logger = logging.getLogger("wordpress.audit")
 wp_audit_logger.setLevel(logging.INFO)
 
 wordpress_router = APIRouter(prefix="/wordpress", tags=["WordPress"])
+
+
+async def _check_wp_url(url: str, current_user: dict) -> None:
+    """Clara calls this address with the stored WordPress password. A site admin
+    may only point it at a public http(s) address, never at Clara's own server
+    or internal network (SSRF). Koodh network admins keep their own choice."""
+    if current_user.get("is_network_admin") or current_user.get("is_system_admin"):
+        return
+    try:
+        await assert_public_url(url)
+    except UnsafeURLError as e:
+        raise HTTPException(status_code=400, detail=f"WordPress URL not allowed: {e}")
 
 
 @wordpress_router.get("/sites", response_model=List[WordPressSiteResponse])
@@ -88,6 +101,7 @@ async def create_wordpress_site(
     effective_role = await get_effective_role(request, current_user)
     if effective_role != 'admin':
         raise HTTPException(status_code=403, detail="Admin access required")
+    await _check_wp_url(site_data.wp_base_url, current_user)
     site_id = str(uuid.uuid4())
     now = datetime.now(timezone.utc).isoformat()
     
@@ -140,6 +154,7 @@ async def update_wordpress_site(
     
     update_dict = {k: v for k, v in site_data.model_dump().items() if v is not None}
     if "wp_base_url" in update_dict:
+        await _check_wp_url(update_dict["wp_base_url"], current_user)
         update_dict["wp_base_url"] = update_dict["wp_base_url"].rstrip('/')
     # Zero Trust: encrypt rotated credentials before persisting
     if "app_password" in update_dict and update_dict["app_password"]:

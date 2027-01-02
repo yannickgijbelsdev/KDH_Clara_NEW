@@ -34,6 +34,9 @@ ALLOWED_IMAGE_TYPES = {'image/jpeg', 'image/png', 'image/gif', 'image/webp', 'im
 MAX_AVATAR_SIZE = 10 * 1024 * 1024  # 10MB
 
 
+_ADMIN_FLAGS = ("is_network_admin", "is_system_admin", "is_primary_network_admin")
+
+
 async def _find_user_in_context(user_id: str, request: Request, current_user: dict):
     """Find a user, respecting multisite context.
     
@@ -41,17 +44,25 @@ async def _find_user_in_context(user_id: str, request: Request, current_user: di
     Fallback: checks team_id matching.
     """
     main_site_id = await get_main_site_id_from_header(request)
+    caller_is_network_admin = bool(current_user.get("is_network_admin") or current_user.get("is_system_admin"))
 
     if main_site_id:
         # Multisite: verify user is part of this main site
         access = await db.main_site_users.find_one({
             "main_site_id": main_site_id, "user_id": user_id
         })
-        if not access and not current_user.get("is_network_admin"):
+        if not access and not caller_is_network_admin:
             return None
-        return await db.users.find_one({"id": user_id}, {"_id": 0, "password_hash": 0})
+        user = await db.users.find_one({"id": user_id}, {"_id": 0, "password_hash": 0})
+        # A site admin never manages a network or system admin account
+        if user and not caller_is_network_admin and any(user.get(f) for f in _ADMIN_FLAGS):
+            return None
+        return user
 
-    # Fallback: team_id based lookup
+    # Without a site only network admins may look people up: the team is
+    # shared by every customer, so a team match says nothing about the site.
+    if not caller_is_network_admin:
+        return None
     team_id = current_user.get("team_id")
     if team_id:
         return await db.users.find_one(
@@ -126,11 +137,16 @@ async def get_team_users(
             # No users linked to this main site yet - return empty list
             users = []
     else:
-        # Fallback to team_id for backwards compatibility
+        # Without a site: the people who share a site with you (the team is
+        # shared by every customer, so it is not a boundary on its own).
         team_id = current_user.get('team_id')
         if team_id:
+            my_sites = [a["main_site_id"] for a in await db.main_site_users.find(
+                {"user_id": current_user["id"]}, {"_id": 0, "main_site_id": 1}).to_list(1000)]
+            colleague_ids = list({a["user_id"] for a in await db.main_site_users.find(
+                {"main_site_id": {"$in": my_sites}}, {"_id": 0, "user_id": 1}).to_list(5000)} | {current_user["id"]})
             users = await db.users.find(
-                {"team_id": team_id, **base_filter},
+                {"team_id": team_id, "id": {"$in": colleague_ids}, **base_filter},
                 {"_id": 0, "password_hash": 0}
             ).to_list(100)
         else:
@@ -493,12 +509,12 @@ async def _avatar_target(request: Request, user_id: str, current_user: dict) -> 
     if effective_role != 'admin':
         raise HTTPException(status_code=403, detail="Admin access required")
     user = None
-    if current_user.get("team_id"):
-        user = await db.users.find_one({"id": user_id, "team_id": current_user["team_id"]})
     main_site_id = await get_main_site_id_from_header(request)
-    if not user and main_site_id:
-        if await db.main_site_users.find_one({"user_id": user_id, "main_site_id": main_site_id}):
-            user = await db.users.find_one({"id": user_id})
+    # Only people on the site you are admin of (the team is shared by every customer)
+    if main_site_id and await db.main_site_users.find_one({"user_id": user_id, "main_site_id": main_site_id}):
+        user = await db.users.find_one({"id": user_id})
+    if user and any(user.get(f) for f in _ADMIN_FLAGS):
+        user = None
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
     return user
